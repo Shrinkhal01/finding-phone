@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import app.findingphone.link.BleLink
+import app.findingphone.link.BleLog
 import app.findingphone.link.Command
 import app.findingphone.link.PairingStore
 import app.findingphone.ring.AndroidPhoneAudio
@@ -31,7 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** What the setup screen shows about the Bluetooth side. */
-enum class LinkState { NOT_RUNNING, READY, BLUETOOTH_OFF }
+enum class LinkState { NOT_RUNNING, READY, BLUETOOTH_OFF, ADVERTISE_FAILED }
 
 /**
  * Owns [Ringer] and, once paired, [BleLink]. While paired it stays up as a foreground service
@@ -110,6 +111,8 @@ class FinderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        BleLog.init(this)
+        BleLog.add("finder service created")
         pairing = PairingStore(this)
         ringer = Ringer(AndroidPhoneAudio(this), PrefsSettingsStore(this), HandlerTimeout()).apply {
             onChanged = { isRinging ->
@@ -184,6 +187,7 @@ class FinderService : Service() {
         idleOrQuit()
     }
 
+    /** Runs on the main thread, after the Mac has already been given its answer. */
     private fun onCommand(command: Command) {
         when (command) {
             Command.RING -> { handler.removeCallbacks(begin); begin.run() }
@@ -204,13 +208,18 @@ class FinderService : Service() {
             ble?.stop(); ble = null
             setLink(LinkState.NOT_RUNNING)
         } else if (bluetoothOn()) {
-            val l = ble ?: BleLink(this, key, { ringer.isRinging }, ::onCommand).also { ble = it }
+            val l = ble ?: BleLink(this, key, { ringer.isRinging }, ::onCommand, ::onAdvertising).also { ble = it }
             l.start()
-            setLink(LinkState.READY)
+            // Ready only once the broadcast really runs; the link reports that itself.
+            setLink(if (l.advertising) LinkState.READY else if (link.value == LinkState.ADVERTISE_FAILED) LinkState.ADVERTISE_FAILED else LinkState.NOT_RUNNING)
         } else {
             ble?.stop()
             setLink(LinkState.BLUETOOTH_OFF)
         }
+    }
+
+    private fun onAdvertising(ok: Boolean) {
+        if (!destroyed) setLink(if (ok) LinkState.READY else LinkState.ADVERTISE_FAILED)
     }
 
     private fun setLink(state: LinkState) {

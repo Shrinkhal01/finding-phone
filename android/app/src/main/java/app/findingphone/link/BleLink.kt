@@ -21,8 +21,11 @@ import java.util.UUID
 
 /**
  * The phone's side of protocol.md: broadcasts the tag, serves challenge, command and status.
- * Everything runs on the main thread. Needs the Bluetooth permissions before [start].
- * Accepted commands go to [onCommand]; the answer is whether the command succeeded.
+ * Android calls the callbacks on its own threads, so every callback hands its work to the main thread
+ * at once; after that, all state is touched from the main thread only.
+ * A command is answered as soon as its signature is checked, and only then carried out, so a slow or
+ * failing ring can never leave the Mac waiting. Needs the Bluetooth permissions before [start].
+ * Accepted commands go to [onCommand]. [onAdvertising] reports whether the broadcast really runs.
  */
 @SuppressLint("MissingPermission") // the service starts this only after the permissions are granted
 class BleLink(
@@ -30,23 +33,34 @@ class BleLink(
     private val key: ByteArray,
     private val isRinging: () -> Boolean,
     private val onCommand: (Command) -> Unit,
+    private val onAdvertising: (Boolean) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private var server: BluetoothGattServer? = null
-    private val verifiers = HashMap<String, CommandVerifier>()
+    private val connections = ConnectionRegistry(key)
     private val dropTimers = HashMap<String, Runnable>()
-    private val subscribers = HashSet<String>()
     private var started = false
     private lateinit var statusChar: BluetoothGattCharacteristic
 
-    private val advertiseCallback = object : AdvertiseCallback() {}
+    private var currentAdvertise: Advertise? = null
+    private var advertiseFailures = 0
+    private val retryAdvertise = Runnable { if (started) advertise() }
+
+    /** True once the broadcast has really started. */
+    var advertising = false
+        private set
+
+    private fun onMain(what: String, block: () -> Unit) {
+        handler.post { runGuarded(what, BleLog::add, block) }
+    }
 
     fun start() {
         if (started) return
         val adapter = manager.adapter ?: return
         if (!adapter.isEnabled) return
         started = true
+        BleLog.add("starting")
         openServer()
         advertise()
     }
@@ -54,11 +68,14 @@ class BleLink(
     fun stop() {
         if (!started) return
         started = false
-        manager.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback)
+        BleLog.add("stopping")
+        handler.removeCallbacks(retryAdvertise)
+        currentAdvertise?.let { manager.adapter?.bluetoothLeAdvertiser?.stopAdvertising(it) }
+        currentAdvertise = null
+        advertising = false
         dropTimers.values.forEach(handler::removeCallbacks)
         dropTimers.clear()
-        verifiers.clear()
-        subscribers.clear()
+        connections.clear()
         server?.close()
         server = null
     }
@@ -68,16 +85,22 @@ class BleLink(
         val gattServer = server ?: return
         val value = statusValue()
         statusChar.value = value
-        for (address in subscribers) {
-            val device = manager.adapter.getRemoteDevice(address)
-            gattServer.notifyCharacteristicChanged(device, statusChar, false)
+        for (address in connections.subscribers()) {
+            runGuarded("status update", BleLog::add) {
+                val device = manager.adapter.getRemoteDevice(address)
+                gattServer.notifyCharacteristicChanged(device, statusChar, false)
+            }
         }
     }
 
     private fun statusValue() = byteArrayOf(if (isRinging()) Wire.STATUS_RINGING else Wire.STATUS_IDLE)
 
     private fun openServer() {
-        val gattServer = manager.openGattServer(context, callback) ?: return
+        val gattServer = manager.openGattServer(context, callback)
+        if (gattServer == null) {
+            BleLog.add("could not open the Bluetooth server")
+            return
+        }
         server = gattServer
         val service = BluetoothGattService(UUID.fromString(Wire.SERVICE), BluetoothGattService.SERVICE_TYPE_PRIMARY)
         service.addCharacteristic(
@@ -110,8 +133,40 @@ class BleLink(
         gattServer.addService(service)
     }
 
+    /** Each start gets its own callback, so a late result from an old start is ignored. */
+    private inner class Advertise : AdvertiseCallback() {
+        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+            onMain("advertise result") {
+                if (this !== currentAdvertise || !started) return@onMain
+                advertiseFailures = 0
+                advertising = true
+                BleLog.add("broadcast started")
+                onAdvertising(true)
+            }
+        }
+
+        override fun onStartFailure(errorCode: Int) {
+            onMain("advertise result") {
+                if (this !== currentAdvertise || !started) return@onMain
+                advertiseFailed("broadcast failed to start, code $errorCode")
+            }
+        }
+    }
+
+    private fun advertiseFailed(reason: String) {
+        advertiseFailures++
+        advertising = false
+        val delay = AdvertiseRetry.delayMs(advertiseFailures)
+        BleLog.add("$reason; trying again in ${delay / 1000} s")
+        onAdvertising(false)
+        handler.removeCallbacks(retryAdvertise)
+        handler.postDelayed(retryAdvertise, delay)
+    }
+
     private fun advertise() {
-        val advertiser = manager.adapter?.bluetoothLeAdvertiser ?: return
+        val advertiser = manager.adapter?.bluetoothLeAdvertiser
+        if (advertiser == null) return advertiseFailed("no Bluetooth broadcaster available")
+        currentAdvertise?.let { advertiser.stopAdvertising(it) }
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
@@ -126,8 +181,9 @@ class BleLink(
             .setIncludeDeviceName(false)
             .addManufacturerData(Wire.COMPANY_ID, Wire.tag(key))
             .build()
-        advertiser.stopAdvertising(advertiseCallback)
-        advertiser.startAdvertising(settings, data, scanResponse, advertiseCallback)
+        val callback = Advertise()
+        currentAdvertise = callback
+        advertiser.startAdvertising(settings, data, scanResponse, callback)
     }
 
     /** Drops the connection if no valid command arrives in time. */
@@ -139,31 +195,45 @@ class BleLink(
     }
 
     private val callback = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
+            onMain("service added") { BleLog.add("service added, status $status") }
+        }
+
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                verifiers[device.address] = CommandVerifier(key)
-                armDropTimer(device, Wire.FIRST_COMMAND_TIMEOUT_MS)
-            } else {
-                verifiers.remove(device.address)
-                subscribers.remove(device.address)
-                dropTimers.remove(device.address)?.let(handler::removeCallbacks)
-                // Some phones stop broadcasting while connected: always resume.
-                if (started) advertise()
+            onMain("connection change") {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    BleLog.add("Mac connected")
+                    connections.opened(device.address)
+                    armDropTimer(device, Wire.FIRST_COMMAND_TIMEOUT_MS)
+                } else {
+                    // A late "disconnected" for an old link must not wipe a newer link from the same Mac.
+                    val stillConnected = manager.getConnectionState(device, BluetoothProfile.GATT_SERVER) ==
+                        BluetoothProfile.STATE_CONNECTED
+                    BleLog.add("Mac disconnected (status $status)${if (stillConnected) ", newer link kept" else ""}")
+                    if (connections.closed(device.address, stillConnected)) {
+                        dropTimers.remove(device.address)?.let(handler::removeCallbacks)
+                    }
+                    // Some phones stop broadcasting while connected: always resume.
+                    if (started) advertise()
+                }
             }
         }
 
         override fun onCharacteristicReadRequest(
             device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic,
         ) {
-            val value = when (characteristic.uuid) {
-                UUID.fromString(Wire.CHALLENGE) -> verifiers[device.address]?.issueChallenge()
-                UUID.fromString(Wire.STATUS) -> statusValue()
-                else -> null
-            }
-            if (value == null) {
-                server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null)
-            } else {
-                server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value.copyOfRange(offset.coerceAtMost(value.size), value.size))
+            onMain("read request") {
+                val value = when (characteristic.uuid) {
+                    UUID.fromString(Wire.CHALLENGE) -> connections.verifier(device.address)?.issueChallenge()
+                    UUID.fromString(Wire.STATUS) -> statusValue()
+                    else -> null
+                }
+                if (value == null) {
+                    BleLog.add("read refused")
+                    server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null)
+                } else {
+                    server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value.copyOfRange(offset.coerceAtMost(value.size), value.size))
+                }
             }
         }
 
@@ -171,42 +241,50 @@ class BleLink(
             device: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray,
         ) {
-            val accepted = if (characteristic.uuid == UUID.fromString(Wire.COMMAND) && !preparedWrite && offset == 0) {
-                verifiers[device.address]?.verify(value)
-            } else {
-                null
-            }
-            if (accepted != null) {
-                armDropTimer(device, Wire.IDLE_TIMEOUT_MS)
-                onCommand(accepted)
-            }
-            if (responseNeeded) {
-                server?.sendResponse(
-                    device, requestId,
-                    if (accepted != null) BluetoothGatt.GATT_SUCCESS else Wire.ERROR_REJECTED,
-                    0, null,
-                )
+            val data = value.copyOf()
+            onMain("write request") {
+                val accepted = if (characteristic.uuid == UUID.fromString(Wire.COMMAND) && !preparedWrite && offset == 0) {
+                    connections.verifier(device.address)?.verify(data)
+                } else {
+                    null
+                }
+                // Answer first. Ringing is only started afterwards, and the Mac waits for the phone's own status.
+                if (responseNeeded) {
+                    server?.sendResponse(
+                        device, requestId,
+                        if (accepted != null) BluetoothGatt.GATT_SUCCESS else Wire.ERROR_REJECTED,
+                        0, null,
+                    )
+                }
+                if (accepted == null) {
+                    BleLog.add("command rejected")
+                } else {
+                    BleLog.add("command accepted: $accepted")
+                    armDropTimer(device, Wire.IDLE_TIMEOUT_MS)
+                    runGuarded("command $accepted", BleLog::add) { onCommand(accepted) }
+                }
             }
         }
 
         override fun onDescriptorReadRequest(
             device: BluetoothDevice, requestId: Int, offset: Int, descriptor: BluetoothGattDescriptor,
         ) {
-            val on = device.address in subscribers
-            val value = if (on) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
-            server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, value)
+            onMain("descriptor read") {
+                val on = connections.isSubscribed(device.address)
+                val value = if (on) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+                server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, value)
+            }
         }
 
         override fun onDescriptorWriteRequest(
             device: BluetoothDevice, requestId: Int, descriptor: BluetoothGattDescriptor,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray,
         ) {
-            if (value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
-                subscribers.add(device.address)
-            } else {
-                subscribers.remove(device.address)
+            val data = value.copyOf()
+            onMain("descriptor write") {
+                connections.subscribe(device.address, data.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE))
+                if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
             }
-            if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
         }
     }
 }

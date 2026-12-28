@@ -5,6 +5,8 @@ sealed interface Health {
     data object NotPaired : Health
     data object NeedsBluetoothPermission : Health
     data object BluetoothOff : Health
+    /** Bluetooth is on, but the phone could not start broadcasting. It keeps retrying. */
+    data object NotBroadcasting : Health
     /** Paired and allowed, but the finder service is not running (or has not reported yet). */
     data object NotRunning : Health
     data class Ready(val sinceMillis: Long) : Health
@@ -14,6 +16,7 @@ sealed interface Health {
             !paired -> NotPaired
             !bluetoothPermission -> NeedsBluetoothPermission
             link == LinkState.BLUETOOTH_OFF -> BluetoothOff
+            link == LinkState.ADVERTISE_FAILED -> NotBroadcasting
             link == LinkState.READY && readySince != null -> Ready(readySince)
             else -> NotRunning
         }

@@ -43,6 +43,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.findingphone.FinderService
 import app.findingphone.LinkState
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
+import app.findingphone.link.BleLog
 import app.findingphone.link.PairingStore
 import app.findingphone.link.Pairing
 import app.findingphone.ring.RingSound
@@ -230,6 +235,46 @@ fun SetupScreen(refresh: Int) {
             if (ringing) "Ringing. It stops by itself after 2 minutes." else "Not ringing.",
             color = if (ringing) Palette.warning else Palette.textSecondary,
         )
+
+        BluetoothLogCard(refresh)
+    }
+}
+
+/** The phone's own Bluetooth log: times and events only, no keys or names. To read or copy when something fails. */
+@Composable
+private fun BluetoothLogCard(refresh: Int) {
+    val context = LocalContext.current
+    remember { BleLog.init(context) }
+    var shown by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    fun reload() { text = BleLog.text() }
+    Surface(
+        color = Palette.card,
+        border = BorderStroke(1.dp, Palette.border),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Bluetooth log", color = Palette.text, fontSize = 16.sp)
+            Text(
+                "Times and events only, never keys or names. If the Mac can't reach this phone, copy it and send it on.",
+                color = Palette.textSecondary, fontSize = 13.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { shown = !shown; if (shown) reload() }) {
+                    Text(if (shown) "Hide" else "Show", color = Palette.text)
+                }
+                OutlinedButton(onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Finding Phone log", BleLog.text()))
+                }) { Text("Copy", color = Palette.text) }
+                OutlinedButton(onClick = { BleLog.clear(); reload() }) { Text("Clear", color = Palette.text) }
+            }
+            if (shown && refresh >= 0) {
+                SelectionContainer {
+                    Text(text, color = Palette.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
     }
 }
 
@@ -241,12 +286,13 @@ private fun HealthCard(health: Health, onAllowBluetooth: () -> Unit, onBluetooth
         Health.NotPaired -> "Not paired yet. Pair with your Mac below." to false
         Health.NeedsBluetoothPermission -> "Bluetooth permission is off, so your Mac can't find this phone." to false
         Health.BluetoothOff -> "Bluetooth is off, so your Mac can't find this phone." to false
+        Health.NotBroadcasting -> "Bluetooth is on, but this phone isn't broadcasting yet. It keeps trying. See the Bluetooth log below." to false
         Health.NotRunning -> "The finder is not running." to false
     }
     val fix: Pair<String, () -> Unit>? = when (health) {
         Health.NeedsBluetoothPermission -> "Allow" to onAllowBluetooth
         Health.BluetoothOff -> "Bluetooth settings" to onBluetoothSettings
-        Health.NotRunning -> "Start it" to onStart
+        Health.NotRunning, Health.NotBroadcasting -> "Start it" to onStart
         else -> null
     }
     Surface(

@@ -8,6 +8,10 @@
 - Android: Gradle reads it for `versionName`, and sets `versionCode = x*10000 + y*100 + z` (0.4.0 → 400, 1.0.0 → 10000), so it always rises.
 - To release: edit `VERSION`, commit, tag `vX.Y.Z`.
 
+## 0.5.1 (Bluetooth hardening)
+- The phone answers a command as soon as its signature is checked, then carries it out; all Bluetooth callbacks are moved to the main thread; errors are caught and logged; a failed broadcast is retried and the status line is only green while the broadcast runs; a late disconnect of an old link can no longer wipe a newer one; a local Bluetooth log is viewable and copyable in the app.
+- Reason: the Mac connected but the phone's app sometimes did not answer (see the thread notes). The cause was not confirmed on a phone, so test after installing.
+
 ## Decisions (2026-12-28)
 - First public release: **0.5.0 beta**. 1.0.0 comes after the offline, three-day and battery checks pass.
 - Android signed with a **new private release key**. MIT licence. Logo D.

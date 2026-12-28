@@ -12,5 +12,6 @@ class HealthTest {
     @Test fun missingPermission() = assertEquals(Health.NeedsBluetoothPermission, h(perm = false))
     @Test fun bluetoothOff() = assertEquals(Health.BluetoothOff, h(link = LinkState.BLUETOOTH_OFF, since = null))
     @Test fun serviceNotRunning() = assertEquals(Health.NotRunning, h(link = LinkState.NOT_RUNNING, since = null))
+    @Test fun broadcastFailureIsNotReady() = assertEquals(Health.NotBroadcasting, h(link = LinkState.ADVERTISE_FAILED, since = 5L))
     @Test fun readyWithoutTimeIsNotClaimed() = assertEquals(Health.NotRunning, h(since = null))
 }
