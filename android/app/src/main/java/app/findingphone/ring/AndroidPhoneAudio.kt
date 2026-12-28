@@ -14,13 +14,23 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import app.findingphone.R
 
 class AndroidPhoneAudio(private val context: Context) : PhoneAudio {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
+    private val sounds = SoundChoice(context)
+    private var rampStep = 0
+    // Starts gently and reaches full volume after RAMP_STEPS * RAMP_STEP_MS.
+    private val ramp = object : Runnable {
+        override fun run() {
+            rampStep++
+            val level = RAMP_START + (1f - RAMP_START) * minOf(1f, rampStep.toFloat() / RAMP_STEPS)
+            player?.setVolume(level, level)
+            if (rampStep < RAMP_STEPS) handler.postDelayed(this, RAMP_STEP_MS)
+        }
+    }
     private var torchOn = false
     private val blink = object : Runnable {
         override fun run() {
@@ -58,18 +68,21 @@ class AndroidPhoneAudio(private val context: Context) : PhoneAudio {
         // No audio focus request: we keep ringing even if focus is refused.
         player = MediaPlayer().apply {
             setAudioAttributes(attrs)
-            context.resources.openRawResourceFd(R.raw.alarm_sweep).use {
+            context.resources.openRawResourceFd(sounds.selected.res).use {
                 setDataSource(it.fileDescriptor, it.startOffset, it.length)
             }
             isLooping = true
-            setVolume(1f, 1f)
+            setVolume(RAMP_START, RAMP_START)
             prepare()
             if (speaker != null) setPreferredDevice(speaker) // not into earbuds
             start()
         }
+        rampStep = 0
+        handler.postDelayed(ramp, RAMP_STEP_MS)
     }
 
     override fun stopSound() {
+        handler.removeCallbacks(ramp)
         player?.let {
             runCatching { it.stop() }
             it.release()
@@ -118,5 +131,8 @@ class AndroidPhoneAudio(private val context: Context) : PhoneAudio {
 
     private companion object {
         const val TORCH_HALF_PERIOD_MS = 250L // about 2 Hz
+        const val RAMP_START = 0.35f
+        const val RAMP_STEPS = 10
+        const val RAMP_STEP_MS = 400L // 4 seconds from gentle to full
     }
 }

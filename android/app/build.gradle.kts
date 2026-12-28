@@ -15,8 +15,8 @@ android {
         minSdk = 29
         // On purpose 34, not newer: apps targeting 35+ cannot turn off Do Not Disturb (overview section 5).
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 400 // major*10000 + minor*100 + patch, same as the release branch
+        versionName = "0.4.0"
     }
 
     compileOptions {

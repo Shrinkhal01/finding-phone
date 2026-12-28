@@ -45,6 +45,11 @@ import app.findingphone.FinderService
 import app.findingphone.LinkState
 import app.findingphone.link.PairingStore
 import app.findingphone.link.Pairing
+import app.findingphone.ring.RingSound
+import app.findingphone.ring.SoundChoice
+import app.findingphone.ring.SoundPreview
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.OutlinedTextField
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -203,6 +208,8 @@ fun SetupScreen(refresh: Int) {
         }
         BrandStepsCard(Build.MANUFACTURER)
 
+        SoundCard()
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = delayed, onCheckedChange = { delayed = it })
             Text("Wait 10 seconds first, so I can lock the phone", color = Palette.text)
@@ -348,6 +355,39 @@ private fun PairingCard(
                 )
                 OutlinedButton(onClick = onUseTyped, enabled = typed.isNotBlank()) { Text("Pair", color = Palette.text) }
                 if (error != null) Text(error, color = Palette.error, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/** Pick the ring sound. Preview plays a few seconds quietly; the real ring is loud at full alarm volume. */
+@Composable
+private fun SoundCard() {
+    val context = LocalContext.current
+    val choice = remember { SoundChoice(context) }
+    val preview = remember { SoundPreview(context) }
+    var selected by remember { mutableStateOf(choice.selected) }
+    DisposableEffect(Unit) { onDispose { preview.stop() } }
+    Surface(
+        color = Palette.card,
+        border = BorderStroke(1.dp, Palette.border),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Ring sound", color = Palette.text, fontSize = 16.sp)
+            Text(
+                "Used for Test ring and when your Mac rings the phone. Preview is quiet.",
+                color = Palette.textSecondary, fontSize = 13.sp,
+            )
+            RingSound.entries.forEach { sound ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected == sound, onClick = {
+                        selected = sound
+                        choice.selected = sound
+                    })
+                    Text(sound.label, color = Palette.text, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { preview.play(sound) }) { Text("Preview", color = Palette.text) }
+                }
             }
         }
     }
