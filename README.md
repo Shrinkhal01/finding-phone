@@ -2,6 +2,8 @@
 
 Rings a lost Android phone from a Mac menu-bar app. Fully offline: Bluetooth only, no internet, no account, no server.
 
+> **Status:** beta (0.5.0). Tested only on one Samsung Galaxy A26 5G.
+
 **Result:** click **Ring my phone** (or press **⌃⌥⌘P**) on the Mac, and within about 10 seconds the phone rings at full alarm volume, even on silent.
 
 ## How it works
@@ -11,27 +13,46 @@ Rings a lost Android phone from a Mac menu-bar app. Fully offline: Bluetooth onl
 - Each command is signed over a fresh random challenge, so a copied message cannot ring the phone.
 - Details: `docs/plans/protocol.md`. Design and why: `docs/plans/00-overview.md`.
 
-## Setup
+## Install (from a release)
 
-**Needs:** a Mac with macOS 13+, an Android phone (built and tested on a Samsung Galaxy A26 5G), JDK 17, and Apple's Command Line Tools (full Xcode is not needed).
-
-1. **Phone app**
-   ```bash
-   cd android
-   export JAVA_HOME=/Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home
-   ./gradlew test assembleDebug
-   ```
-   Copy `android/app/build/outputs/apk/debug/app-debug.apk` to the phone and tap it. Do not use USB debugging: banking apps refuse to work while it is on. On Samsung, turn **Auto Blocker** off for the install, then back on. To update, install the new APK over the old one. Keep `~/.android/debug.keystore`: with a different key the phone refuses the update.
-2. **Mac app**
-   ```bash
-   cd mac
-   ./scripts/bundle.sh
-   open "build/Finding Phone.app"
-   ```
-   Always start it with `open`. For macOS to remember its Bluetooth permission between builds, make one self-signed code-signing certificate named `Finding Phone Dev` in Keychain Access (Certificate Assistant → Create a Certificate).
+1. **Phone:** download `FindingPhone-x.y.z.apk` from the [Releases page](https://github.com/Shrinkhal01/finding-phone/releases), open it, and allow installing from your browser or file app. On Samsung, turn **Auto Blocker** off for the install, then back on. No USB debugging is needed.
+2. **Mac:** download `FindingPhone-mac-x.y.z.zip`, unzip, and move **Finding Phone** to Applications. The app is not signed with a paid Apple certificate, so the first launch is blocked:
+   - Try to open it once, then go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** (shown for about an hour after the attempt). Enter your login password and confirm. See [Apple's steps](https://support.apple.com/guide/mac-help/mh40617).
+   - Only do this because you trust this repository. Checksums are in `SHA256SUMS.txt`: `shasum -a 256 <file>`.
 3. **Pair:** on the Mac choose **Pair a phone**, then on the phone tap **Scan the code**. Run **Test connection** to check without ringing.
-4. **Keep it working** (on the phone, the app's main screen lists these): allow notifications, Do Not Disturb access, full-screen notifications, and **Battery: don't put this app to sleep**. On Samsung also check Settings → Battery → Background usage limits: Finding Phone must not be in Sleeping apps or Deep sleeping apps.
-5. **Mac conveniences:** turn on **Open at login** in the menu, and pick a different shortcut there if ⌃⌥⌘P clashes with another app.
+4. **Keep it working** (listed on the phone app's main screen): allow notifications, Do Not Disturb access, full-screen notifications, and **Battery: don't put this app to sleep**. On Samsung also check Settings → Battery → Background usage limits: Finding Phone must not be in Sleeping or Deep sleeping apps.
+5. **Mac extras:** turn on **Open at login** in the menu; pick another shortcut there if ⌃⌥⌘P clashes.
+
+## What has been tested
+
+| Claim | Status |
+|---|---|
+| Phone rings loudly on silent | Tested |
+| Mac rings the phone over Bluetooth | Tested |
+| Rings after a phone restart, before unlocking | Tested |
+| Works with internet off | Not yet reported (nothing in the design needs it) |
+| Still works after 3 days idle | Not yet tested |
+| Battery use under 2% a day | Not yet measured |
+| Phones other than Galaxy A26 5G | Not tested |
+
+## Build from source
+
+**Needs:** macOS 13+, JDK 17, Apple Command Line Tools (full Xcode is not needed).
+
+```bash
+cd android && export JAVA_HOME=/Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home
+./gradlew test assembleDebug     # APK: app/build/outputs/apk/debug/app-debug.apk
+cd ../mac && ./scripts/bundle.sh && open "build/Finding Phone.app"
+```
+
+- Always start the Mac app with `open`: macOS needs the bundle for its Bluetooth permission.
+- For macOS to remember Bluetooth permission between builds, make one self-signed code-signing certificate named `Finding Phone Dev` (Keychain Access → Certificate Assistant → Create a Certificate).
+- Updating a debug build needs the same `~/.android/debug.keystore`, or the phone refuses the update.
+- Making a release: see `docs/plans/06-release.md`. The version is in `VERSION`.
+
+## Ring sounds
+
+Pick one in the phone app: **Find pings** (soft, default), **Für Elise** or **Rondo alla Turca**. The tunes are public-domain compositions. All of them ring at alarm volume, even on silent.
 
 ## Permissions, and why
 
@@ -65,3 +86,7 @@ cd mac && swift run FindingPhoneChecks   # Mac side
 ```
 
 These run without any phone. Whether the phone really rings after a restart or days of idling is checked by hand: see `docs/plans/03-works-every-time.md`.
+
+## Licence
+
+[MIT](LICENSE). Use it, change it, share it.
