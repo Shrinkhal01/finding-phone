@@ -6,6 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// One version for both apps: ../VERSION holds x.y.z. versionCode = x*10000 + y*100 + z, so it always rises with the version.
+val appVersion = file("../../VERSION").readText().trim()
+val (vMajor, vMinor, vPatch) = appVersion.split(".").map { it.toInt() }
+
 android {
     namespace = "app.findingphone"
     compileSdk = 36
@@ -15,8 +19,21 @@ android {
         minSdk = 29
         // On purpose 34, not newer: apps targeting 35+ cannot turn off Do Not Disturb (overview section 5).
         targetSdk = 34
-        versionCode = 400 // major*10000 + minor*100 + patch, same as the release branch
-        versionName = "0.4.0"
+        versionCode = vMajor * 10000 + vMinor * 100 + vPatch
+        versionName = appVersion
+    }
+
+    // Release signing comes from environment variables, so no key is ever in the repository.
+    // Without them, assembleRelease makes an unsigned APK.
+    val releaseKeystore = System.getenv("FP_KEYSTORE")
+    if (releaseKeystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("FP_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("FP_KEY_ALIAS") ?: "finding-phone"
+            keyPassword = System.getenv("FP_KEYSTORE_PASSWORD")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
 
     compileOptions {

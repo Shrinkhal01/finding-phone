@@ -7,8 +7,7 @@ import app.findingphone.R
 enum class RingSound(val id: String, val label: String, val res: Int) {
     FIND_PINGS("find_pings", "Find pings (soft)", R.raw.find_pings),
     FUR_ELISE("fur_elise", "Für Elise (music box)", R.raw.fur_elise),
-    RONDO_ALLA_TURCA("rondo_alla_turca", "Rondo alla Turca (marimba)", R.raw.rondo_alla_turca),
-    GRAN_VALS("gran_vals", "Gran Vals (soft ringtone)", R.raw.gran_vals);
+    RONDO_ALLA_TURCA("rondo_alla_turca", "Rondo alla Turca (marimba)", R.raw.rondo_alla_turca);
 
     companion object {
         val DEFAULT = FIND_PINGS
