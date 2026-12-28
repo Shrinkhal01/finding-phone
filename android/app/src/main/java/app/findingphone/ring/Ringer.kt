@@ -12,10 +12,17 @@ class Ringer(
 
     var isRinging = false
         private set
+
+    /** Told after every start and stop, including the automatic stop. */
+    var onChanged: ((ringing: Boolean) -> Unit)? = null
     private var cancelAutoStop: (() -> Unit)? = null
 
     fun start() {
-        if (isRinging) return
+        if (isRinging) { // ringing already: only push the automatic stop back
+            cancelAutoStop?.invoke()
+            cancelAutoStop = timeout.after(AUTO_STOP_MS) { stop() }
+            return
+        }
         restore() // the app may have been killed while ringing last time
         isRinging = true
         val filter = audio.interruptionFilter
@@ -26,6 +33,7 @@ class Ringer(
         audio.startSound()
         audio.startAttention()
         cancelAutoStop = timeout.after(AUTO_STOP_MS) { stop() }
+        onChanged?.invoke(true)
     }
 
     fun stop() {
@@ -35,6 +43,7 @@ class Ringer(
             audio.stopSound()
             audio.stopAttention()
             isRinging = false
+            onChanged?.invoke(false)
         }
         restore()
     }

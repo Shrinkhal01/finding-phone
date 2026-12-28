@@ -7,14 +7,7 @@ build/
 local.properties
 *.apk
 *.jks
+*.keystore
 *.p12
-.DS_Store
-.gradle/
-.kotlin/
-.idea/
-build/
-.build/
-local.properties
-*.apk
-*.jks
-*.p12
+*.pem
+*.p8

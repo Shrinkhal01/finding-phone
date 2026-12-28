@@ -110,4 +110,23 @@ class RingerTest {
         assertFalse(r.isRinging || a.sounding)
         assertEquals(2, a.alarmVolume)
     }
+
+    @Test fun ringAgainWhileRingingRestartsTheAutoStop() {
+        val t = FakeTimeout()
+        val r = Ringer(FakeAudio(), MemoryStore(), t)
+        r.start()
+        t.lastMs = 0
+        r.start()
+        assertEquals(120_000L, t.lastMs)
+        assertTrue(r.isRinging)
+    }
+
+    @Test fun tellsTheListenerAboutEveryChangeOnce() {
+        val t = FakeTimeout()
+        val r = Ringer(FakeAudio(), MemoryStore(), t)
+        val seen = mutableListOf<Boolean>()
+        r.onChanged = { seen += it }
+        r.start(); r.start(); t.fire(); r.stop()
+        assertEquals(listOf(true, false), seen)
+    }
 }

@@ -18,5 +18,124 @@ check("RING", CommandBuilder.command(.ring, key: key, challenge: challenge).hex 
 check("STOP", CommandBuilder.command(.stop, key: key, challenge: challenge).hex == "0202ad5fcdc8f1d6c7c8ac4d364a4e3b43dd")
 check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex == "0203cb807cf4c8c5a7af583ef14cc075b8d7")
 
+@MainActor func controllerChecks() {
+    func make(paired: Bool = true, radio: Radio = .ready) -> (RingController, FakeLink, FakeScheduler, MemoryKeys) {
+        let link = FakeLink(); link.radio = radio
+        let keys = MemoryKeys(); if paired { _ = keys.createNew() }
+        let sched = FakeScheduler()
+        return (RingController(link: link, keys: keys, scheduler: sched), link, sched, keys)
+    }
+
+    do { // resting states
+        check("not paired shows Pair a phone", make(paired: false).0.state == .notPaired)
+        check("Bluetooth off is named", make(radio: .off).0.state == .radio(.off))
+        check("Bluetooth not allowed is named", make(radio: .denied).0.state == .radio(.denied))
+        check("paired and ready is idle", make().0.state == .idle)
+        let (c, l, _, _) = make(); l.radio = .off
+        check("radio turning off while idle shows it", c.state == .radio(.off))
+        l.radio = .ready
+        check("radio coming back returns to idle", c.state == .idle)
+    }
+    do { // happy path
+        let (c, l, _, keys) = make()
+        c.ring()
+        check("ring starts searching with the key", c.state == .searching(slow: false) && l.connects == [keys.key!])
+        c.ring()
+        check("second click while searching does nothing", l.connects.count == 1)
+        c.linkReady()
+        check("RING is sent when the link is ready", l.sent == [.ring])
+        c.commandFinished(.ring, success: true)
+        check("accepted RING alone does not say Ringing", c.state == .searching(slow: false))
+        c.statusChanged(ringing: true)
+        check("Ringing only after the phone reports it", c.state == .ringing)
+        c.stop()
+        check("Stop sends STOP", l.sent == [.ring, .stop])
+        c.commandFinished(.stop, success: true)
+        check("Stop returns to idle and drops the link", c.state == .idle && l.disconnects > 0)
+    }
+    do { // stop on the phone
+        let (c, l, _, _) = make()
+        c.ring(); c.linkReady(); c.statusChanged(ringing: true)
+        c.statusChanged(ringing: false)
+        check("Stop on the phone is noticed", c.state == .idle && l.disconnects > 0)
+    }
+    do { // not found
+        let (c, _, s, _) = make()
+        c.ring()
+        s.advance(14)
+        check("still plain searching before 15 s", c.state == .searching(slow: false))
+        s.advance(2)
+        check("hint after 15 s", c.state == .searching(slow: true))
+        s.advance(100)
+        check("still looking before 2 min", c.state == .searching(slow: true))
+        s.advance(20)
+        check("gives up after 2 min", c.state == .notFound)
+        c.ring()
+        check("Try again searches again", c.state == .searching(slow: false))
+    }
+    do { // cancel and timers
+        let (c, l, s, _) = make()
+        c.ring(); c.cancel()
+        check("Cancel goes back to idle and drops the link", c.state == .idle && l.disconnects > 0)
+        s.advance(500)
+        check("timers died with Cancel", c.state == .idle)
+    }
+    do { // found late, still counts
+        let (c, _, s, _) = make()
+        c.ring(); s.advance(60); c.linkReady(); c.statusChanged(ringing: true)
+        s.advance(500)
+        check("ringing is not cut off by the old timers", c.state == .ringing)
+    }
+    do { // link drops
+        let (c, l, _, keys) = make()
+        c.ring(); c.linkLost()
+        check("link lost while searching keeps looking", c.state == .searching(slow: false) && l.connects == [keys.key!, keys.key!])
+        c.linkReady(); c.statusChanged(ringing: true); c.linkLost()
+        check("link lost while ringing says so", c.state == .lostContact)
+        c.ring()
+        check("Ring again works", c.state == .searching(slow: false))
+    }
+    do { // rejected
+        let (c, _, _, _) = make()
+        c.ring(); c.linkReady(); c.commandFinished(.ring, success: false)
+        check("phone refusing RING is reported as not found", c.state == .notFound)
+    }
+    do { // radio dies mid-search
+        let (c, l, _, _) = make()
+        c.ring(); l.radio = .off
+        check("Bluetooth off during search is shown", c.state == .radio(.off))
+    }
+    do { // pairing
+        let (c, _, _, keys) = make(paired: false)
+        c.ring()
+        check("ring does nothing when not paired", c.state == .notPaired)
+        c.beginPairing()
+        check("pairing makes a key and goes idle", c.isPaired && keys.key != nil && c.state == .idle)
+        let url = c.pairingURL!
+        check("QR text round trips", Base32.decode(String(url.dropFirst("findingphone:2:".count))) == keys.key)
+        check("typed code is groups of four", c.typedCode!.split(separator: " ").allSatisfy { $0.count == 4 })
+        let old = keys.key
+        c.newCode()
+        check("new code replaces the key", keys.key != old && c.state == .idle)
+        c.forgetPhone()
+        check("forget removes the key", keys.key == nil && c.state == .notPaired)
+        c.beginPairing(); c.ring(); c.linkReady(); c.statusChanged(ringing: true)
+        c.forgetPhone()
+        check("forgetting while ringing drops the link", c.state == .notPaired)
+    }
+    do { // test connection
+        let (c, l, s, _) = make()
+        c.testConnection()
+        check("test connects", c.test == .running && l.connects.count == 1)
+        c.linkReady()
+        check("test sends PING, not RING", l.sent == [.ping])
+        c.commandFinished(.ping, success: true)
+        check("test succeeds and drops the link", c.test == .ok && l.disconnects > 0 && c.state == .idle)
+        c.testConnection(); s.advance(25)
+        check("test gives up after 20 s", c.test == .failed)
+    }
+}
+MainActor.assumeIsolated { controllerChecks() }
+
 if failures > 0 { print("\(failures) check(s) failed"); exit(1) }
 print("all checks passed")

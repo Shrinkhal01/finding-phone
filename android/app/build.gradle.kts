@@ -15,8 +15,8 @@ android {
         minSdk = 29
         // On purpose 34, not newer: apps targeting 35+ cannot turn off Do Not Disturb (overview section 5).
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     compileOptions {
@@ -36,6 +36,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") // QR scan, no Google services
 
     testImplementation("junit:junit:4.13.2")
 }

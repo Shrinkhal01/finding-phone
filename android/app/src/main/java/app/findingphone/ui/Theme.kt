@@ -18,6 +18,7 @@ object Palette {
     val textSecondary = Color(0xFFC5C5C5)
     val success = Color(0xFF8AE234)
     val warning = Color(0xFFFCE94F)
+    val error = Color(0xFFEF2929)
 }
 
 @Composable

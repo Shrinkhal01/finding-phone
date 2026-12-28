@@ -38,6 +38,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.findingphone.FinderService
+import app.findingphone.LinkState
+import app.findingphone.link.PairingStore
+import app.findingphone.link.Pairing
+import androidx.compose.material3.OutlinedTextField
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
 private const val DELAY_MS = 10_000L
 
@@ -61,6 +67,48 @@ fun SetupScreen(refresh: Int) {
         ActivityResultContracts.RequestPermission(),
     ) { }
 
+    val store = remember { PairingStore(context) }
+    var paired by remember { mutableStateOf(store.isPaired) }
+    var typed by remember { mutableStateOf("") }
+    var pairError by remember { mutableStateOf<String?>(null) }
+    val linkState by FinderService.linkState.collectAsState()
+    val bluetoothOk = refresh >= 0 && FinderService.hasBluetoothPermissions(context)
+
+    fun applyKey(text: String) {
+        val key = Pairing.parse(text)
+        if (key == null) {
+            pairError = "That is not a Finding Phone code."
+        } else {
+            store.save(key)
+            paired = true
+            pairError = null
+            typed = ""
+            FinderService.startLink(context)
+        }
+    }
+    // Pairing needs Bluetooth permission first, so the service can start right after.
+    var keyWaitingForPermission by remember { mutableStateOf<String?>(null) }
+    val askBluetooth = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        val text = keyWaitingForPermission
+        keyWaitingForPermission = null
+        if (text != null) {
+            if (result.values.all { it }) applyKey(text) else pairError = "Bluetooth permission is needed so your Mac can find this phone."
+        }
+    }
+    fun pairWith(text: String) {
+        if (Pairing.parse(text) == null || FinderService.hasBluetoothPermissions(context)) {
+            applyKey(text)
+        } else {
+            keyWaitingForPermission = text
+            askBluetooth.launch(FinderService.bluetoothPermissions())
+        }
+    }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let { pairWith(it) }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -70,6 +118,28 @@ fun SetupScreen(refresh: Int) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Finding Phone", fontSize = 22.sp, color = Palette.text)
+
+        PairingCard(
+            paired = paired,
+            bluetoothOk = bluetoothOk,
+            linkState = linkState,
+            typed = typed,
+            onTyped = { typed = it },
+            error = pairError,
+            onScan = {
+                scan.launch(
+                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setPrompt("Scan the code in the Finding Phone window on your Mac")
+                        .setBeepEnabled(false).setOrientationLocked(false),
+                )
+            },
+            onUseTyped = { pairWith(typed) },
+            onUnpair = {
+                store.clear()
+                paired = false
+                FinderService.unpair(context)
+            },
+        )
 
         PermissionRow(
             title = "Notifications",
@@ -147,6 +217,56 @@ private fun PermissionRow(
             } else {
                 Text("Off", color = Palette.warning)
                 OutlinedButton(onClick = onClick) { Text(action, color = Palette.text) }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun PairingCard(
+    paired: Boolean,
+    bluetoothOk: Boolean,
+    linkState: LinkState,
+    typed: String,
+    onTyped: (String) -> Unit,
+    error: String?,
+    onScan: () -> Unit,
+    onUseTyped: () -> Unit,
+    onUnpair: () -> Unit,
+) {
+    Surface(
+        color = Palette.card,
+        border = BorderStroke(1.dp, Palette.border),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Mac pairing", color = Palette.text, fontSize = 16.sp)
+            if (paired) {
+                Text("Paired", color = Palette.success)
+                Text(
+                    when {
+                        !bluetoothOk -> "Bluetooth permission is missing, so the Mac cannot find this phone."
+                        linkState == LinkState.BLUETOOTH_OFF -> "Bluetooth is off, so this phone can't be found."
+                        linkState == LinkState.READY -> "Ready to be found by your Mac."
+                        else -> "Starting…"
+                    },
+                    color = if (linkState == LinkState.READY && bluetoothOk) Palette.textSecondary else Palette.warning,
+                    fontSize = 13.sp,
+                )
+                OutlinedButton(onClick = onUnpair) { Text("Unpair", color = Palette.text) }
+            } else {
+                Text(
+                    "Open Finding Phone on your Mac, choose Pair a phone, then scan its code.",
+                    color = Palette.textSecondary, fontSize = 13.sp,
+                )
+                Button(onClick = onScan, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Scan the code") }
+                OutlinedTextField(
+                    value = typed, onValueChange = onTyped, singleLine = true,
+                    label = { Text("or type the code") }, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(onClick = onUseTyped, enabled = typed.isNotBlank()) { Text("Pair", color = Palette.text) }
+                if (error != null) Text(error, color = Palette.error, fontSize = 13.sp)
             }
         }
     }
