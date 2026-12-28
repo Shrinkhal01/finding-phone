@@ -18,6 +18,9 @@ public enum TestState: Equatable { case none, running, ok, failed }
     public static let slowAfter = 15.0
     public static let giveUpAfter = 120.0
     public static let testGiveUpAfter = 20.0
+    /// Connected but no answer after this long: drop the link and connect again, up to `stallRetries` times.
+    public static let stallRetryAfter = 6.0
+    public static let stallRetries = 2
 
     @Published public private(set) var state: RingState = .idle
     @Published public private(set) var test: TestState = .none
@@ -28,7 +31,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
     /// True when the last attempt connected to the phone but got no answer from its app.
     @Published public private(set) var connectedNoAnswer = false
 
-    public static let noAnswerHelp = "Connected to the phone, but its app didn't answer. On the phone, allow \"Battery: don't put this app to sleep\" in Finding Phone, then restart the phone and turn Bluetooth off and on on this Mac."
+    public static let noAnswerHelp = "Connected to the phone, but its app didn't answer. Turn Bluetooth off and on on this Mac and test again. If it still fails, restart the phone."
 
     public static let keychainHelp = "Finding Phone can't use the old key in your Keychain. Quit the app, open Keychain Access, search for app.findingphone.mac and delete that item, then open the app and pair again."
 
@@ -39,6 +42,8 @@ public enum TestState: Equatable { case none, running, ok, failed }
     private let now: () -> Date
     private var cancels: [() -> Void] = []
     private var testing = false
+    private var stallCancel: (() -> Void)?
+    private var stallRetriesLeft = 0
 
     public init(link: PhoneLink, keys: KeyStore, scheduler: Scheduler, reach: ReachStore, now: @escaping () -> Date = Date.init) {
         self.link = link
@@ -101,6 +106,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
         guard let key = pairingKey, link.radio == .ready else { return settle() }
         testing = false
         connectedNoAnswer = false
+        stallRetriesLeft = Self.stallRetries
         state = .searching(slow: false)
         link.connect(key: key)
         cancels.append(scheduler.after(Self.slowAfter) { [weak self] in
@@ -130,6 +136,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
         testing = true
         test = .running
         connectedNoAnswer = false
+        stallRetriesLeft = Self.stallRetries
         link.connect(key: key)
         cancels.append(scheduler.after(Self.testGiveUpAfter) { [weak self] in
             guard let self, self.testing else { return }
@@ -144,9 +151,24 @@ public enum TestState: Equatable { case none, running, ok, failed }
         if link.radio != .ready, case .searching = state { rest() } else { settle() }
     }
 
-    public func linkConnected() { connectedNoAnswer = true }
+    public func linkConnected() {
+        connectedNoAnswer = true
+        stallCancel?()
+        stallCancel = scheduler.after(Self.stallRetryAfter) { [weak self] in self?.retryStalledLink() }
+    }
+
+    /// A connection the phone's app never answers is dropped and tried again, a few times.
+    private func retryStalledLink() {
+        stallCancel = nil
+        guard connectedNoAnswer, stallRetriesLeft > 0, let key = pairingKey else { return }
+        guard testing || { if case .searching = state { return true } else { return false } }() else { return }
+        stallRetriesLeft -= 1
+        link.disconnect()
+        link.connect(key: key)
+    }
 
     public func linkReady() {
+        stallCancel?(); stallCancel = nil
         connectedNoAnswer = false
         if testing { link.send(.ping) }
         else if case .searching = state { link.send(.ring) }
@@ -204,6 +226,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
     }
 
     private func cancelTimers() {
+        stallCancel?(); stallCancel = nil
         cancels.forEach { $0() }
         cancels = []
     }

@@ -157,6 +157,14 @@ check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex 
         check("test succeeds and drops the link", c.test == .ok && l.disconnects > 0 && c.state == .idle)
         c.testConnection(); s.advance(25)
         check("test gives up after 20 s", c.test == .failed)
+        do { // connected but never answered: dropped and tried again
+            let (c, l, s, _) = make()
+            c.testConnection(); c.linkConnected()
+            s.advance(RingController.stallRetryAfter + 0.5)
+            check("a silent connection is retried", l.connects.count == 2 && l.disconnects > 0)
+            c.linkConnected(); c.linkReady(); s.advance(30)
+            check("an answer stops the retries", l.connects.count == 2 && l.sent == [.ping])
+        }
     }
     do { // last reached
         reach.date = nil

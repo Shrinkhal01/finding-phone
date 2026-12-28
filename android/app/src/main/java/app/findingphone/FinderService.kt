@@ -21,6 +21,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import app.findingphone.link.BleLink
 import app.findingphone.link.BleLog
+import app.findingphone.link.LinkRestart
 import app.findingphone.link.Command
 import app.findingphone.link.PairingStore
 import app.findingphone.ring.AndroidPhoneAudio
@@ -150,8 +151,13 @@ class FinderService : Service() {
             }
             ACTION_STOP -> stopRinging()
             ACTION_LINK -> {
-                ble?.stop() // a new pairing means a new key and a new tag
-                ble = null
+                // Rebuild the Bluetooth server only for a dead broadcast. A new pairing re-keys it, an unpair idles it,
+                // and opening the app leaves it alone: re-registering the service breaks a Mac that remembers it.
+                if (LinkRestart.needed(ble?.active == true, ble?.advertising == true)) {
+                    BleLog.add("restarting the Bluetooth server")
+                    ble?.stop()
+                    ble = null
+                }
                 if (linkWanted()) { postNotification(); refreshLink() } else idleOrQuit()
             }
             ACTION_UNPAIR -> {
@@ -205,10 +211,11 @@ class FinderService : Service() {
         if (destroyed) return
         val key = pairing.key
         if (!linkWanted() || key == null) {
-            ble?.stop(); ble = null
+            ble?.idle()
             setLink(LinkState.NOT_RUNNING)
         } else if (bluetoothOn()) {
             val l = ble ?: BleLink(this, key, { ringer.isRinging }, ::onCommand, ::onAdvertising).also { ble = it }
+            l.rekey(key)
             l.start()
             // Ready only once the broadcast really runs; the link reports that itself.
             setLink(if (l.advertising) LinkState.READY else if (link.value == LinkState.ADVERTISE_FAILED) LinkState.ADVERTISE_FAILED else LinkState.NOT_RUNNING)

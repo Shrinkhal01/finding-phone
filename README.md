@@ -73,7 +73,7 @@ The phone app has **no internet permission**, on purpose.
 ## Troubleshooting
 
 - **"Couldn't find it".** The phone may be off, out of range or have Bluetooth off. If you reinstalled the phone app, pair again: it forgets the key.
-- **"Connected to the phone, but its app didn't answer".** The Mac reaches the phone but the phone app doesn't respond. The cause is not confirmed. What fixed it once, after a reinstall: on the phone allow **Battery: don't put this app to sleep** in the app, restart the phone, then turn Bluetooth off and on on the Mac and test again.
+- **"Connected to the phone, but its app didn't answer".** The Mac reaches the phone but gets no reply. The cause is not confirmed. It was seen after the phone app had re-registered its Bluetooth service, and turning Bluetooth off and on **on the Mac only** cleared it. From 0.5.2 the phone app keeps its service when opened, unpaired or re-paired, and the Mac retries twice by itself. If it still happens, send the phone Bluetooth log (see below).
 - **Anything else on the phone side.** In the phone app, scroll to **Bluetooth log**: Show, then Copy. It lists times and events only (connections, commands, broadcast start or failure), never keys or names. Send it with your report.
 - **"Can't use the old key in your Keychain".** Quit the Mac app, delete the `app.findingphone.mac` item in Keychain Access, and pair again.
 

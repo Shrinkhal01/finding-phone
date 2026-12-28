@@ -30,7 +30,7 @@ import java.util.UUID
 @SuppressLint("MissingPermission") // the service starts this only after the permissions are granted
 class BleLink(
     private val context: Context,
-    private val key: ByteArray,
+    key: ByteArray,
     private val isRinging: () -> Boolean,
     private val onCommand: (Command) -> Unit,
     private val onAdvertising: (Boolean) -> Unit,
@@ -38,9 +38,14 @@ class BleLink(
     private val handler = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private var server: BluetoothGattServer? = null
+    var key: ByteArray = key
+        private set
     private val connections = ConnectionRegistry(key)
     private val dropTimers = HashMap<String, Runnable>()
     private var started = false
+
+    /** True while the phone is meant to be reachable (started and not idle). */
+    val active: Boolean get() = started
     private lateinit var statusChar: BluetoothGattCharacteristic
 
     private var currentAdvertise: Advertise? = null
@@ -61,18 +66,51 @@ class BleLink(
         if (!adapter.isEnabled) return
         started = true
         BleLog.add("starting")
-        openServer()
+        if (server == null) openServer()
         advertise()
     }
 
-    fun stop() {
+    /**
+     * Stops broadcasting and drops every Mac but keeps the Bluetooth service registered. Registering it
+     * again moves its entries, and a Mac that remembers the old ones then talks to nothing.
+     */
+    fun idle() {
         if (!started) return
         started = false
-        BleLog.add("stopping")
+        BleLog.add("idle: not broadcasting, service kept")
+        stopBroadcast()
+        dropAll()
+    }
+
+    /** A new pairing: new tag and new secret, same registered service. */
+    fun rekey(newKey: ByteArray) {
+        if (key.contentEquals(newKey)) return
+        BleLog.add("new pairing key, service kept")
+        key = newKey
+        connections.rekey(newKey)
+        dropAll()
+        if (started) advertise()
+    }
+
+    private fun stopBroadcast() {
         handler.removeCallbacks(retryAdvertise)
         currentAdvertise?.let { manager.adapter?.bluetoothLeAdvertiser?.stopAdvertising(it) }
         currentAdvertise = null
         advertising = false
+    }
+
+    private fun dropAll() {
+        dropTimers.values.forEach(handler::removeCallbacks)
+        dropTimers.clear()
+        connections.clear()
+        manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).forEach { server?.cancelConnection(it) }
+    }
+
+    fun stop() {
+        if (!started && server == null) return
+        started = false
+        BleLog.add("stopping")
+        stopBroadcast()
         dropTimers.values.forEach(handler::removeCallbacks)
         dropTimers.clear()
         connections.clear()
@@ -91,6 +129,12 @@ class BleLink(
                 gattServer.notifyCharacteristicChanged(device, statusChar, false)
             }
         }
+    }
+
+    /** Sends the answer to a request and logs it, so the log shows whether the phone's app answered. */
+    private fun respond(what: String, device: BluetoothDevice, requestId: Int, status: Int, offset: Int, value: ByteArray?) {
+        val sent = server?.sendResponse(device, requestId, status, offset, value) ?: false
+        BleLog.add(if (sent) "answered $what" else "could not answer $what")
     }
 
     private fun statusValue() = byteArrayOf(if (isRinging()) Wire.STATUS_RINGING else Wire.STATUS_IDLE)
@@ -228,11 +272,11 @@ class BleLink(
                     UUID.fromString(Wire.STATUS) -> statusValue()
                     else -> null
                 }
+                val what = if (characteristic.uuid == UUID.fromString(Wire.CHALLENGE)) "challenge read" else "status read"
                 if (value == null) {
-                    BleLog.add("read refused")
-                    server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null)
+                    respond("$what (refused)", device, requestId, BluetoothGatt.GATT_FAILURE, 0, null)
                 } else {
-                    server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value.copyOfRange(offset.coerceAtMost(value.size), value.size))
+                    respond(what, device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value.copyOfRange(offset.coerceAtMost(value.size), value.size))
                 }
             }
         }
@@ -250,8 +294,8 @@ class BleLink(
                 }
                 // Answer first. Ringing is only started afterwards, and the Mac waits for the phone's own status.
                 if (responseNeeded) {
-                    server?.sendResponse(
-                        device, requestId,
+                    respond(
+                        "command write", device, requestId,
                         if (accepted != null) BluetoothGatt.GATT_SUCCESS else Wire.ERROR_REJECTED,
                         0, null,
                     )
@@ -272,7 +316,7 @@ class BleLink(
             onMain("descriptor read") {
                 val on = connections.isSubscribed(device.address)
                 val value = if (on) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
-                server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, value)
+                respond("descriptor read", device, requestId, BluetoothGatt.GATT_SUCCESS, 0, value)
             }
         }
 
@@ -282,8 +326,10 @@ class BleLink(
         ) {
             val data = value.copyOf()
             onMain("descriptor write") {
-                connections.subscribe(device.address, data.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE))
-                if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+                val on = data.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                connections.subscribe(device.address, on)
+                BleLog.add(if (on) "Mac asked for status updates" else "Mac stopped status updates")
+                if (responseNeeded) respond("status subscription", device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
             }
         }
     }

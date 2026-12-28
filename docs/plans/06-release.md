@@ -8,6 +8,12 @@
 - Android: Gradle reads it for `versionName`, and sets `versionCode = x*10000 + y*100 + z` (0.4.0 → 400, 1.0.0 → 10000), so it always rises.
 - To release: edit `VERSION`, commit, tag `vX.Y.Z`.
 
+## 0.5.2 (service kept, Mac retries)
+- The phone keeps its Bluetooth service registered across app opens, unpair and re-pairing (it only stops broadcasting, or changes key and tag). It is rebuilt only if the broadcast dies or Bluetooth is turned off.
+- The Mac drops and retries a connection the phone's app has not answered within 6 s (twice).
+- The phone log also records each answered read and each subscribe request.
+- Cause still unproven: the Mac log shows a live discovery at the failing attempt, so a stale Mac memory is not established. A phone-side stuck registration is the other candidate. See the thread notes.
+
 ## 0.5.1 (Bluetooth hardening)
 - The phone answers a command as soon as its signature is checked, then carries it out; all Bluetooth callbacks are moved to the main thread; errors are caught and logged; a failed broadcast is retried and the status line is only green while the broadcast runs; a late disconnect of an old link can no longer wipe a newer one; a local Bluetooth log is viewable and copyable in the app.
 - Reason: the Mac connected but the phone's app sometimes did not answer (see the thread notes). The cause was not confirmed on a phone, so test after installing.

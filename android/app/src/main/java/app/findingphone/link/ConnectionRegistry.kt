@@ -5,7 +5,12 @@ package app.findingphone.link
  * updates. Keyed by the Mac's address, so a late "disconnected" for an old connection must not wipe a
  * new connection from the same Mac: the caller says whether that Mac is still connected.
  */
-class ConnectionRegistry(private val key: ByteArray) {
+class ConnectionRegistry(private var key: ByteArray) {
+    fun rekey(newKey: ByteArray) {
+        key = newKey
+        clear()
+    }
+
     private val verifiers = HashMap<String, CommandVerifier>()
     private val subscribed = HashSet<String>()
 
