@@ -14,9 +14,15 @@ import Foundation
 
 final class MemoryKeys: KeyStore {
     var key: Data?
-    func load() -> Data? { key }
-    func createNew() -> Data { key = Data((0..<32).map { _ in UInt8.random(in: 0...255) }); return key! }
-    func delete() { key = nil }
+    func load() -> Data? { locked ? nil : key }
+    /// A key this build cannot read or replace, like an old Keychain item from another build.
+    var locked = false
+    func createNew() -> Data? {
+        if locked { return nil }
+        key = Data((0..<32).map { _ in UInt8.random(in: 0...255) }); return key!
+    }
+    func exists() -> Bool { locked || key != nil }
+    func delete() { if !locked { key = nil } }
 }
 
 final class MemoryReach: ReachStore {

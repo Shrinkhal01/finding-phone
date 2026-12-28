@@ -95,7 +95,10 @@ extension CoreBluetoothLink: CBCentralManagerDelegate {
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        MainActor.assumeIsolated { peripheral.discoverServices([serviceID]) }
+        MainActor.assumeIsolated {
+            delegate?.linkConnected()
+            peripheral.discoverServices([serviceID])
+        }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {

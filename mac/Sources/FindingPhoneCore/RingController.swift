@@ -23,6 +23,14 @@ public enum TestState: Equatable { case none, running, ok, failed }
     @Published public private(set) var test: TestState = .none
     @Published public private(set) var pairingKey: Data?
     @Published public private(set) var lastReached: Date?
+    /// Set when the Keychain holds an old key this build cannot read or replace.
+    @Published public private(set) var keychainProblem: String?
+    /// True when the last attempt connected to the phone but got no answer from its app.
+    @Published public private(set) var connectedNoAnswer = false
+
+    public static let noAnswerHelp = "Connected to the phone, but its app didn't answer. On the phone, allow \"Battery: don't put this app to sleep\" in Finding Phone, then restart the phone and turn Bluetooth off and on on this Mac."
+
+    public static let keychainHelp = "Finding Phone can't use the old key in your Keychain. Quit the app, open Keychain Access, search for app.findingphone.mac and delete that item, then open the app and pair again."
 
     private let link: PhoneLink
     private let keys: KeyStore
@@ -41,6 +49,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
         self.pairingKey = keys.load()
         self.lastReached = pairingKey == nil ? nil : reach.load()
         link.delegate = self
+        checkKeychain()
         settle()
     }
 
@@ -61,11 +70,13 @@ public enum TestState: Equatable { case none, running, ok, failed }
 
     /// Makes a key if there is none. A phone paired with an older key stops matching.
     public func beginPairing() {
-        if pairingKey == nil { pairingKey = keys.createNew(); settle() }
+        if pairingKey == nil { pairingKey = keys.createNew(); checkKeychain(failed: pairingKey == nil); settle() }
     }
 
     public func newCode() {
-        pairingKey = keys.createNew()
+        guard let key = keys.createNew() else { return checkKeychain(failed: true) }
+        pairingKey = key
+        checkKeychain()
         forgetReach() // the old phone no longer answers to this key
         test = .none
         rest()
@@ -73,7 +84,8 @@ public enum TestState: Equatable { case none, running, ok, failed }
 
     public func forgetPhone() {
         keys.delete()
-        pairingKey = nil
+        pairingKey = keys.load()
+        checkKeychain(failed: pairingKey != nil)
         forgetReach()
         test = .none
         rest()
@@ -88,6 +100,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
         }
         guard let key = pairingKey, link.radio == .ready else { return settle() }
         testing = false
+        connectedNoAnswer = false
         state = .searching(slow: false)
         link.connect(key: key)
         cancels.append(scheduler.after(Self.slowAfter) { [weak self] in
@@ -116,6 +129,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
               link.radio == .ready, !testing else { return }
         testing = true
         test = .running
+        connectedNoAnswer = false
         link.connect(key: key)
         cancels.append(scheduler.after(Self.testGiveUpAfter) { [weak self] in
             guard let self, self.testing else { return }
@@ -130,7 +144,10 @@ public enum TestState: Equatable { case none, running, ok, failed }
         if link.radio != .ready, case .searching = state { rest() } else { settle() }
     }
 
+    public func linkConnected() { connectedNoAnswer = true }
+
     public func linkReady() {
+        connectedNoAnswer = false
         if testing { link.send(.ping) }
         else if case .searching = state { link.send(.ring) }
     }
@@ -162,6 +179,11 @@ public enum TestState: Equatable { case none, running, ok, failed }
     }
 
     // MARK: Helpers
+
+    /// A key that exists but cannot be read, or a pairing that could not be made, needs the person's help.
+    private func checkKeychain(failed: Bool = false) {
+        keychainProblem = failed || (pairingKey == nil && keys.exists()) ? Self.keychainHelp : nil
+    }
 
     private func forgetReach() {
         lastReached = nil

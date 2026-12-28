@@ -10,6 +10,10 @@ VERSION="$(tr -d '[:space:]' < VERSION)"
 if [ -z "${FP_KEYSTORE_PASSWORD:-}" ]; then read -rsp "Release key password: " FP_KEYSTORE_PASSWORD; echo; fi
 export FP_KEYSTORE FP_KEYSTORE_PASSWORD
 
+# Without one stable certificate the Mac app is signed ad hoc, and every build looks like a different app
+# to the Keychain, so the saved pairing key becomes unreadable after an update.
+security find-identity -p codesigning | grep -q '"Finding Phone Dev"' || { echo 'No "Finding Phone Dev" certificate. Make it first (README, Build from source), then run this again.'; exit 1; }
+
 rm -rf dist; mkdir dist
 (cd android && ./gradlew test assembleRelease)
 cp android/app/build/outputs/apk/release/app-release.apk "dist/FindingPhone-$VERSION.apk"

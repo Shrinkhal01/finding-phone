@@ -12,6 +12,11 @@ struct PairView: View {
                 .font(Theme.font(13)).foregroundColor(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if let problem = controller.keychainProblem {
+                Text(problem).font(Theme.font(13)).foregroundColor(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let url = controller.pairingURL, let image = Self.qr(url) {
                 Image(nsImage: image)
                     .interpolation(.none).resizable().frame(width: 220, height: 220)

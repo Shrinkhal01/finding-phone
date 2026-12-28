@@ -4,8 +4,11 @@ import Security
 /// Where the pairing key lives. The real one is the Keychain.
 public protocol KeyStore: AnyObject {
     func load() -> Data?
-    /// Makes 32 fresh random bytes and keeps them, replacing any old key.
-    func createNew() -> Data
+    /// Makes 32 fresh random bytes and keeps them, replacing any old key. Nil when the store
+    /// refuses, for example an old Keychain item this build is not allowed to replace.
+    func createNew() -> Data?
+    /// Whether a key is stored, readable or not.
+    func exists() -> Bool
     func delete()
 }
 
@@ -30,16 +33,23 @@ public final class KeychainKeyStore: KeyStore {
         return data
     }
 
-    public func createNew() -> Data {
+    public func createNew() -> Data? {
         var bytes = [UInt8](repeating: 0, count: Wire.keyLength)
-        precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return nil }
         let key = Data(bytes)
         delete()
         var q = query
         q[kSecValueData as String] = key
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        precondition(SecItemAdd(q as CFDictionary, nil) == errSecSuccess, "Keychain refused the key")
-        return key
+        // Fails, instead of crashing, when an old item from another build could not be deleted.
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess ? key : nil
+    }
+
+    /// Looks at the item's attributes only, which the Keychain gives out without asking permission.
+    public func exists() -> Bool {
+        var q = query
+        q[kSecReturnAttributes as String] = true
+        return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
     }
 
     public func delete() { SecItemDelete(query as CFDictionary) }
@@ -112,6 +122,8 @@ public enum Radio: Equatable { case ready, off, denied, unsupported, unknown }
 
 @MainActor public protocol PhoneLinkDelegate: AnyObject {
     func radioChanged()
+    /// The phone's Bluetooth accepted the connection. It may still not answer.
+    func linkConnected()
     func linkReady()
     func linkLost()
     func statusChanged(ringing: Bool)

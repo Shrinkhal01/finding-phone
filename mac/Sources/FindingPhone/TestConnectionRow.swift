@@ -20,7 +20,9 @@ struct TestConnectionRow: View {
         case .none: return ""
         case .running: return "Looking for the phone…"
         case .ok: return "Connected"
-        case .failed: return "No answer. Is the phone paired, with Bluetooth on?"
+        case .failed:
+            if controller.connectedNoAnswer { return RingController.noAnswerHelp }
+            return "No answer. Is Bluetooth on? If you reinstalled the phone app, scan the code again."
         }
     }
 

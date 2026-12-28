@@ -125,6 +125,28 @@ check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex 
         c.forgetPhone()
         check("forgetting while ringing drops the link", c.state == .notPaired)
     }
+    do { // an old Keychain item this build cannot read or replace
+        let (c, _, _, keys) = make(paired: false)
+        keys.locked = true
+        c.beginPairing()
+        check("locked old key: no crash, not paired, plain help shown", !c.isPaired && c.state == .notPaired && c.keychainProblem == RingController.keychainHelp)
+        c.newCode()
+        check("locked old key: new code does not pair", !c.isPaired && c.keychainProblem != nil)
+        keys.locked = false; keys.key = nil
+        c.beginPairing()
+        check("help goes away once the item is gone", c.isPaired && c.keychainProblem == nil)
+    }
+    do { // connected but the phone's app never answers
+        let (c, l, s, _) = make()
+        c.testConnection(); c.linkConnected()
+        s.advance(RingController.testGiveUpAfter + 1)
+        check("connected without an answer says so", c.test == .failed && c.connectedNoAnswer)
+        c.ring(); c.linkConnected(); s.advance(RingController.giveUpAfter + 1)
+        check("ring gives up with the same help", c.state == .notFound && c.connectedNoAnswer)
+        c.ring(); c.linkReady()
+        check("an answer clears it", !c.connectedNoAnswer)
+        _ = l
+    }
     do { // test connection
         let (c, l, s, _) = make()
         c.testConnection()

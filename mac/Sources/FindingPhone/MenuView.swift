@@ -108,7 +108,9 @@ struct MenuView: View {
     private var note: (text: String, color: Color)? {
         switch controller.state {
         case .idle: return nil
-        case .notPaired: return ("No phone paired yet.", Theme.textSecondary)
+        case .notPaired:
+            if let problem = controller.keychainProblem { return (problem, Theme.warning) }
+            return ("No phone paired yet.", Theme.textSecondary)
         case .radio(.off): return ("Bluetooth is off on this Mac.", Theme.warning)
         case .radio(.denied): return ("Bluetooth is not allowed for Finding Phone.", Theme.warning)
         case .radio(.unsupported): return ("This Mac has no Bluetooth.", Theme.error)
@@ -117,7 +119,8 @@ struct MenuView: View {
             return slow ? ("Not found yet. Carry the Mac to another room. I'm still looking.", Theme.warning) : nil
         case .ringing: return ("Ringing", Theme.success)
         case .notFound:
-            return ("Couldn't find it. The phone may be off, out of range, or have Bluetooth off.", Theme.warning)
+            if controller.connectedNoAnswer { return (RingController.noAnswerHelp, Theme.warning) }
+            return ("Couldn't find it. The phone may be off, out of range, or have Bluetooth off. If you reinstalled the phone app, pair again.", Theme.warning)
         case .lostContact:
             return ("Lost contact. It stops by itself within 2 minutes.", Theme.warning)
         }

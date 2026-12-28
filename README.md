@@ -46,7 +46,8 @@ cd ../mac && ./scripts/bundle.sh && open "build/Finding Phone.app"
 ```
 
 - Always start the Mac app with `open`: macOS needs the bundle for its Bluetooth permission.
-- For macOS to remember Bluetooth permission between builds, make one self-signed code-signing certificate named `Finding Phone Dev` (Keychain Access → Certificate Assistant → Create a Certificate).
+- Make one self-signed code-signing certificate named `Finding Phone Dev`: Keychain Access → menu **Keychain Access → Certificate Assistant → Create a Certificate…**, Name `Finding Phone Dev`, Identity Type **Self Signed Root**, Certificate Type **Code Signing**, then Create. Without it every build is a "different app" to macOS, which forgets the Bluetooth permission and can no longer read the saved pairing key. `scripts/package-release.sh` refuses to run without it.
+- If the app says it can't use the old key in your Keychain: quit it, open Keychain Access, search `app.findingphone.mac`, delete that item, then open the app and pair again.
 - Updating a debug build needs the same `~/.android/debug.keystore`, or the phone refuses the update.
 - Making a release: see `docs/plans/06-release.md`. The version is in `VERSION`.
 
@@ -68,6 +69,12 @@ Pick one in the phone app: **Find pings** (soft, default), **Für Elise** or **R
 | Mac | Notifications | Say "couldn't find your phone" when you used the shortcut and the menu was closed |
 
 The phone app has **no internet permission**, on purpose.
+
+## Troubleshooting
+
+- **"Couldn't find it".** The phone may be off, out of range or have Bluetooth off. If you reinstalled the phone app, pair again: it forgets the key.
+- **"Connected to the phone, but its app didn't answer".** The Mac reaches the phone but the phone app doesn't respond. The cause is not confirmed. What fixed it once, after a reinstall: on the phone allow **Battery: don't put this app to sleep** in the app, restart the phone, then turn Bluetooth off and on on the Mac and test again.
+- **"Can't use the old key in your Keychain".** Quit the Mac app, delete the `app.findingphone.mac` item in Keychain Access, and pair again.
 
 ## Limits
 
