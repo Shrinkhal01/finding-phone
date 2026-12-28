@@ -36,13 +36,20 @@ android/                         Gradle project, package app.findingphone
 - [ ] **6. Stop on the phone:** a notification with a **Stop** action, and `RingingActivity` with one large Stop button, shown when `canUseFullScreenIntent()` is true.
 - [ ] **7. Setup screen:** each permission with one line of reason and its status: notifications (API 33+), Do Not Disturb access, full-screen notifications (API 34+). Then Test ring and Stop. Add a 10-second delay option, so the phone can be locked first.
 
+## Installing on the phone (no USB debugging)
+
+1. In Android Studio: Build → Build Bundle(s) / APK(s) → Build APK(s), or run `cd android && ./gradlew assembleDebug`.
+2. Copy `android/app/build/outputs/apk/debug/app-debug.apk` to the phone.
+3. Open it on the phone and allow installs from the app you opened it with. If Samsung's Auto Blocker blocks it, turn Auto Blocker off, install, then turn it back on.
+4. Open Finding Phone and grant the three permissions.
+
 ## Check on the real phone (the person)
 
 Write the phone model and Android version in the notes first. For every row: is it loud, and are the settings back to normal afterwards?
 
 - [ ] Normal
 - [ ] Vibrate
-- [ ] Silent
+- [x] Silent (reported by the person 2026-12-28: Test ring was loud and clear with the phone on silent, "pretty loud")
 - [ ] Do Not Disturb, usual settings
 - [ ] Do Not Disturb with alarms blocked ("Total silence" on some phones)
 - [ ] Locked, screen off, using the 10-second delay
@@ -53,4 +60,12 @@ Write the phone model and Android version in the notes first. For every row: is 
 
 ## Notes for next phase
 
-_(The coding thread fills this in.)_
+- **Real-phone result so far:** installed by APK on the Galaxy A26 5G. Silent: rings loudly. The other rows (normal, vibrate, Do Not Disturb, locked, earbuds, 2-minute stop, settings restored afterwards) are **not reported yet**.
+- **Phone:** Samsung Galaxy A26 5G (One UI), bought about a year ago. Android version: the person to confirm (Settings → About phone).
+- **Built 2026-12-28:** `./gradlew test assembleDebug` succeeded on the Mac (7 JVM tests pass; the APK has no `INTERNET` permission). Nothing has run on the phone yet. Build with JDK 17 (`JAVA_HOME=/Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home`): Android Studio's own Java 25 breaks this Gradle and Kotlin version. Android Studio itself may pick its own Java; if sync fails, set Gradle JDK to 17 in Settings → Build Tools → Gradle.
+- **Install:** by APK, never adb (banking apps break with USB debugging on). Phase 3 measures battery with `adb`, which needs debugging on, so it must use the phone's own Battery usage screen instead.
+- **Gradle wrapper** is 8.14.3, created with `--no-validate-url` because Gradle's own URL check failed here. If `./gradlew` complains about the distribution, delete the `validateDistributionUrl=false` line first.
+- **Delay option:** the 10-second wait runs inside `FinderService`, so it still works if the screen is locked meanwhile.
+- **Killed while ringing:** settings are restored the next time the service starts, not when the app is opened. Phase 3 may want a restore on app start too.
+- **Version choices to recheck on the first build:** AGP 8.13.2, Kotlin 2.2.21, Compose BOM 2025.12.01, compileSdk 36.
+- **Samsung:** check Settings → Battery → Background usage limits so the app is not in "Sleeping apps" (phase 3).

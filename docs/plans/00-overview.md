@@ -78,7 +78,7 @@ Mac menu-bar app (Swift)                         Android app (Kotlin)
 | Mac tests | A small command-line target, `swift run FindingPhoneChecks`, that exits with an error if a check fails. The usual test library, XCTest, [comes with Xcode][xctest]. |
 | Internet | The Android manifest must **not** request `INTERNET`. The Mac app makes no network calls. |
 
-**Installing on the phone:** with a USB cable and USB debugging, using `adb install`. Google says [adb installs do not need developer verification][verify]. USB debugging can be turned off again afterwards, so banking apps are not affected.
+**Installing on the phone:** **no USB debugging**, because the person's banking apps refuse to work while it is on. Android Studio builds an APK (`./gradlew assembleDebug`, file at `android/app/build/outputs/apk/debug/app-debug.apk`). Copy it to the phone (cable file transfer, LocalSend or a messaging app), open it there, and allow installs from that app when asked. On Samsung, Settings → Security and privacy → **Auto Blocker** may block this: turn it off for the install, then back on. Updates are installed the same way over the old copy.
 
 **The `mac/` folder** holds a scaffold from the Find Hub plan. It has never been compiled. Phase 2 may reuse `FindingPhoneApp.swift`, `MenuView.swift` and `Theme.swift`, and removes the rest, including `project.yml` and the `.xcodeproj`.
 
@@ -103,7 +103,7 @@ Phase 1 comes first because it settles the riskiest question, ringing on silent,
 - The folder is not a git repository yet. Give the person the git commands to run instead of running them. They are learning git.
 - Warn the person before anything makes their phone ring.
 - Do not tick a real-phone check unless the person ran it.
-- Needed on the Mac: Command Line Tools (already there), Android Studio (free; check whether it is installed), and a USB cable for the phone.
+- Needed on the Mac: Command Line Tools (already there), Android Studio (free; check whether it is installed), and a way to copy a file to the phone (cable file transfer, LocalSend or similar). No USB debugging.
 
 [xctest]: https://forums.swift.org/t/will-swift-testing-allow-testing-w-o-xcode-on-macos/73843
 [itag]: https://github.com/mcauser/micropython-aioble-itag
