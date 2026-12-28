@@ -19,11 +19,13 @@ check("STOP", CommandBuilder.command(.stop, key: key, challenge: challenge).hex 
 check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex == "0203cb807cf4c8c5a7af583ef14cc075b8d7")
 
 @MainActor func controllerChecks() {
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    let reach = MemoryReach()
     func make(paired: Bool = true, radio: Radio = .ready) -> (RingController, FakeLink, FakeScheduler, MemoryKeys) {
         let link = FakeLink(); link.radio = radio
         let keys = MemoryKeys(); if paired { _ = keys.createNew() }
         let sched = FakeScheduler()
-        return (RingController(link: link, keys: keys, scheduler: sched), link, sched, keys)
+        return (RingController(link: link, keys: keys, scheduler: sched, reach: reach, now: { clock }), link, sched, keys)
     }
 
     do { // resting states
@@ -133,6 +135,35 @@ check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex 
         check("test succeeds and drops the link", c.test == .ok && l.disconnects > 0 && c.state == .idle)
         c.testConnection(); s.advance(25)
         check("test gives up after 20 s", c.test == .failed)
+    }
+    do { // last reached
+        reach.date = nil
+        let (c, _, _, _) = make()
+        check("never reached at first", c.lastReached == nil)
+        c.ring(); c.linkReady(); c.commandFinished(.ring, success: false)
+        check("a refused command is not reaching the phone", c.lastReached == nil && reach.date == nil)
+        let t = clock
+        c.ring(); c.linkReady(); c.commandFinished(.ring, success: true)
+        check("an accepted command saves the date", c.lastReached == t && reach.date == t)
+        clock = t.addingTimeInterval(86_400 * 3)
+        let (c2, _, _, _) = make()
+        check("the date survives a restart of the app", c2.lastReached == t)
+        c2.testConnection(); c2.linkReady(); c2.commandFinished(.ping, success: true)
+        check("Test connection counts as reaching it", c2.lastReached == clock)
+        c2.forgetPhone()
+        check("forgetting the phone forgets the date", c2.lastReached == nil && reach.date == nil)
+    }
+    do { // reach text
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        func ago(_ days: Double) -> Date { now.addingTimeInterval(-86_400 * days) }
+        check("text: never", Reach.text(last: nil, now: now, calendar: cal) == "Not reached yet")
+        check("text: today", Reach.text(last: now.addingTimeInterval(-60), now: now, calendar: cal) == "Last reached today")
+        check("text: yesterday", Reach.text(last: ago(1), now: now, calendar: cal) == "Last reached yesterday")
+        check("text: 12 days", Reach.text(last: ago(12), now: now, calendar: cal) == "Last reached 12 days ago")
+        check("no test suggested at 13 days", !Reach.testSuggested(last: ago(13), now: now))
+        check("test suggested at 14 days", Reach.testSuggested(last: ago(14), now: now))
+        check("test suggested when never reached", Reach.testSuggested(last: nil, now: now))
     }
 }
 MainActor.assumeIsolated { controllerChecks() }

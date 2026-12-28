@@ -19,6 +19,13 @@ final class MemoryKeys: KeyStore {
     func delete() { key = nil }
 }
 
+final class MemoryReach: ReachStore {
+    var date: Date?
+    func load() -> Date? { date }
+    func save(_ date: Date) { self.date = date }
+    func clear() { date = nil }
+}
+
 final class FakeScheduler: Scheduler {
     private var jobs: [Int: (at: Double, block: @MainActor () -> Void)] = [:]
     private var next = 0

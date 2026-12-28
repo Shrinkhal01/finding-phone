@@ -22,18 +22,24 @@ public enum TestState: Equatable { case none, running, ok, failed }
     @Published public private(set) var state: RingState = .idle
     @Published public private(set) var test: TestState = .none
     @Published public private(set) var pairingKey: Data?
+    @Published public private(set) var lastReached: Date?
 
     private let link: PhoneLink
     private let keys: KeyStore
     private let scheduler: Scheduler
+    private let reach: ReachStore
+    private let now: () -> Date
     private var cancels: [() -> Void] = []
     private var testing = false
 
-    public init(link: PhoneLink, keys: KeyStore, scheduler: Scheduler) {
+    public init(link: PhoneLink, keys: KeyStore, scheduler: Scheduler, reach: ReachStore, now: @escaping () -> Date = Date.init) {
         self.link = link
         self.keys = keys
         self.scheduler = scheduler
+        self.reach = reach
+        self.now = now
         self.pairingKey = keys.load()
+        self.lastReached = pairingKey == nil ? nil : reach.load()
         link.delegate = self
         settle()
     }
@@ -60,6 +66,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
 
     public func newCode() {
         pairingKey = keys.createNew()
+        forgetReach() // the old phone no longer answers to this key
         test = .none
         rest()
     }
@@ -67,6 +74,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
     public func forgetPhone() {
         keys.delete()
         pairingKey = nil
+        forgetReach()
         test = .none
         rest()
     }
@@ -142,6 +150,7 @@ public enum TestState: Equatable { case none, running, ok, failed }
     }
 
     public func commandFinished(_ command: Command, success: Bool) {
+        if success { markReached() }
         switch command {
         case .ping:
             if testing { finishTest(ok: success) }
@@ -153,6 +162,18 @@ public enum TestState: Equatable { case none, running, ok, failed }
     }
 
     // MARK: Helpers
+
+    private func forgetReach() {
+        lastReached = nil
+        reach.clear()
+    }
+
+    /// The phone answered a command: remember when. Never called on a timer.
+    private func markReached() {
+        let date = now()
+        lastReached = date
+        reach.save(date)
+    }
 
     private func finishTest(ok: Bool) {
         testing = false

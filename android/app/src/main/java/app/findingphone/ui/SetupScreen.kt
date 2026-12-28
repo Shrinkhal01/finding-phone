@@ -6,7 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import java.text.DateFormat
+import java.util.Date
+import app.findingphone.Health
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -73,6 +77,10 @@ fun SetupScreen(refresh: Int) {
     var pairError by remember { mutableStateOf<String?>(null) }
     val linkState by FinderService.linkState.collectAsState()
     val bluetoothOk = refresh >= 0 && FinderService.hasBluetoothPermissions(context)
+    val readySince by FinderService.readySince.collectAsState()
+    val health = Health.evaluate(paired, bluetoothOk, linkState, readySince)
+    val batteryOk = refresh >= 0 &&
+        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
     fun applyKey(text: String) {
         val key = Pairing.parse(text)
@@ -93,8 +101,11 @@ fun SetupScreen(refresh: Int) {
     ) { result ->
         val text = keyWaitingForPermission
         keyWaitingForPermission = null
+        val granted = result.values.all { it }
         if (text != null) {
-            if (result.values.all { it }) applyKey(text) else pairError = "Bluetooth permission is needed so your Mac can find this phone."
+            if (granted) applyKey(text) else pairError = "Bluetooth permission is needed so your Mac can find this phone."
+        } else if (granted) {
+            FinderService.startLink(context) // the health line's fix button
         }
     }
     fun pairWith(text: String) {
@@ -118,6 +129,13 @@ fun SetupScreen(refresh: Int) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Finding Phone", fontSize = 22.sp, color = Palette.text)
+
+        HealthCard(
+            health = health,
+            onAllowBluetooth = { askBluetooth.launch(FinderService.bluetoothPermissions()) },
+            onBluetoothSettings = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+            onStart = { FinderService.startLink(context) },
+        )
 
         PairingCard(
             paired = paired,
@@ -173,6 +191,18 @@ fun SetupScreen(refresh: Int) {
             }
         }
 
+        PermissionRow(
+            title = "Battery: don't put this app to sleep",
+            reason = "Without this, the phone may stop the finder after a few days idle.",
+            granted = batteryOk,
+            action = "Allow",
+        ) {
+            context.startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+            )
+        }
+        BrandStepsCard(Build.MANUFACTURER)
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = delayed, onCheckedChange = { delayed = it })
             Text("Wait 10 seconds first, so I can lock the phone", color = Palette.text)
@@ -193,6 +223,57 @@ fun SetupScreen(refresh: Int) {
             if (ringing) "Ringing. It stops by itself after 2 minutes." else "Not ringing.",
             color = if (ringing) Palette.warning else Palette.textSecondary,
         )
+    }
+}
+
+/** The one-line status at the top: green when the Mac can find this phone, otherwise what to fix. */
+@Composable
+private fun HealthCard(health: Health, onAllowBluetooth: () -> Unit, onBluetoothSettings: () -> Unit, onStart: () -> Unit) {
+    val (text, ok) = when (health) {
+        is Health.Ready -> "Ready since ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(health.sinceMillis))}" to true
+        Health.NotPaired -> "Not paired yet. Pair with your Mac below." to false
+        Health.NeedsBluetoothPermission -> "Bluetooth permission is off, so your Mac can't find this phone." to false
+        Health.BluetoothOff -> "Bluetooth is off, so your Mac can't find this phone." to false
+        Health.NotRunning -> "The finder is not running." to false
+    }
+    val fix: Pair<String, () -> Unit>? = when (health) {
+        Health.NeedsBluetoothPermission -> "Allow" to onAllowBluetooth
+        Health.BluetoothOff -> "Bluetooth settings" to onBluetoothSettings
+        Health.NotRunning -> "Start it" to onStart
+        else -> null
+    }
+    Surface(
+        color = Palette.card,
+        border = BorderStroke(1.dp, if (ok) Palette.success else Palette.error),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(text, color = if (ok) Palette.success else Palette.error, fontSize = 16.sp)
+            if (fix != null) OutlinedButton(onClick = fix.second) { Text(fix.first, color = Palette.text) }
+        }
+    }
+}
+
+/** The extra step many phone makers hide: dontkillmyapp.com lists them. */
+private fun brandSteps(manufacturer: String): String? = when (manufacturer.lowercase()) {
+    "samsung" -> "Samsung also needs this: Settings → Battery → Background usage limits. Turn off " +
+        "\"Put unused apps to sleep\", and make sure Finding Phone is not in Sleeping apps or Deep sleeping apps. " +
+        "You can add it to Never sleeping apps."
+    else -> null
+}
+
+@Composable
+private fun BrandStepsCard(manufacturer: String) {
+    val steps = brandSteps(manufacturer) ?: return
+    Surface(
+        color = Palette.card,
+        border = BorderStroke(1.dp, Palette.border),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Extra step for your phone", color = Palette.text, fontSize = 16.sp)
+            Text(steps, color = Palette.textSecondary, fontSize = 13.sp)
+        }
     }
 }
 

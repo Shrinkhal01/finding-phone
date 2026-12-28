@@ -27,12 +27,7 @@ struct PairView: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                Button("Test connection") { controller.testConnection() }
-                    .disabled(controller.test == .running)
-                Text(testText).font(Theme.font(13)).foregroundColor(testColor)
-            }
-            .buttonStyle(.bordered)
+            TestConnectionRow(controller: controller)
 
             Divider().background(Theme.border)
             HStack(spacing: 14) {
@@ -47,23 +42,6 @@ struct PairView: View {
         .padding(18)
         .frame(width: 300)
         .background(Theme.background)
-    }
-
-    private var testText: String {
-        switch controller.test {
-        case .none: return ""
-        case .running: return "Looking for the phone…"
-        case .ok: return "Connected"
-        case .failed: return "No answer. Is the phone paired, with Bluetooth on?"
-        }
-    }
-
-    private var testColor: Color {
-        switch controller.test {
-        case .ok: return Theme.success
-        case .failed: return Theme.warning
-        default: return Theme.textSecondary
-        }
     }
 
     private static func qr(_ text: String) -> NSImage? {

@@ -45,6 +45,42 @@ public final class KeychainKeyStore: KeyStore {
     public func delete() { SecItemDelete(query as CFDictionary) }
 }
 
+/// When the phone last answered a command. Kept across launches.
+public protocol ReachStore: AnyObject {
+    func load() -> Date?
+    func save(_ date: Date)
+    func clear()
+}
+
+public final class DefaultsReachStore: ReachStore {
+    private let key = "lastReached"
+    public init() {}
+    public func load() -> Date? { UserDefaults.standard.object(forKey: key) as? Date }
+    public func save(_ date: Date) { UserDefaults.standard.set(date, forKey: key) }
+    public func clear() { UserDefaults.standard.removeObject(forKey: key) }
+}
+
+/// "Last reached 12 days ago". Pure, so the checks can pin the clock.
+public enum Reach {
+    public static let staleAfterDays = 14
+
+    public static func text(last: Date?, now: Date, calendar: Calendar = .current) -> String {
+        guard let last else { return "Not reached yet" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ..<1: return "Last reached today"
+        case 1: return "Last reached yesterday"
+        default: return "Last reached \(days) days ago"
+        }
+    }
+
+    /// Time to suggest a silent Test connection: never reached, or not for 14 days.
+    public static func testSuggested(last: Date?, now: Date) -> Bool {
+        guard let last else { return true }
+        return now.timeIntervalSince(last) >= Double(staleAfterDays) * 86_400
+    }
+}
+
 /// Runs a block later. The returned closure cancels it. Fake in the checks.
 public protocol Scheduler {
     func after(_ seconds: Double, _ block: @escaping @MainActor () -> Void) -> () -> Void

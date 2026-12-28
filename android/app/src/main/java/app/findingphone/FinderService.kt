@@ -43,6 +43,7 @@ class FinderService : Service() {
         private const val ACTION_STOP = "app.findingphone.STOP"
         private const val ACTION_LINK = "app.findingphone.LINK"
         private const val ACTION_UNPAIR = "app.findingphone.UNPAIR"
+        private const val ACTION_ENSURE = "app.findingphone.ENSURE"
         private const val EXTRA_DELAY_MS = "delay_ms"
         private const val CH_RINGING = "ringing"
         private const val CH_READY = "ready"
@@ -52,6 +53,9 @@ class FinderService : Service() {
         val isRinging: StateFlow<Boolean> = ringing
         private val link = MutableStateFlow(LinkState.NOT_RUNNING)
         val linkState: StateFlow<LinkState> = link
+        private val ready = MutableStateFlow<Long?>(null)
+        /** When the link last became ready, for the health line. */
+        val readySince: StateFlow<Long?> = ready
 
         fun bluetoothPermissions(): Array<String> =
             if (Build.VERSION.SDK_INT >= 31) {
@@ -72,6 +76,9 @@ class FinderService : Service() {
 
         /** Call after pairing, after a new pairing, and when the app opens while paired. */
         fun startLink(context: Context) = send(context, ACTION_LINK, foreground = true)
+
+        /** Starts the finder if it is not running, and leaves it alone if it is (boot, update). */
+        fun ensureRunning(context: Context) = send(context, ACTION_ENSURE, foreground = true)
 
         fun unpair(context: Context) = send(context, ACTION_UNPAIR)
 
@@ -149,7 +156,7 @@ class FinderService : Service() {
                 refreshLink() // not paired now, so this stops the link
                 idleOrQuit()
             }
-            else -> { // the system restarted us, or an old intent
+            else -> { // ACTION_ENSURE, the system restarting us, or an old intent
                 if (linkWanted()) { postNotification(); refreshLink() } else idleOrQuit()
             }
         }
@@ -164,7 +171,7 @@ class FinderService : Service() {
         ble = null
         ringer.stop()
         ringing.value = false
-        link.value = LinkState.NOT_RUNNING
+        setLink(LinkState.NOT_RUNNING)
         super.onDestroy()
     }
 
@@ -195,15 +202,24 @@ class FinderService : Service() {
         val key = pairing.key
         if (!linkWanted() || key == null) {
             ble?.stop(); ble = null
-            link.value = LinkState.NOT_RUNNING
+            setLink(LinkState.NOT_RUNNING)
         } else if (bluetoothOn()) {
             val l = ble ?: BleLink(this, key, { ringer.isRinging }, ::onCommand).also { ble = it }
             l.start()
-            link.value = LinkState.READY
+            setLink(LinkState.READY)
         } else {
             ble?.stop()
-            link.value = LinkState.BLUETOOTH_OFF
+            setLink(LinkState.BLUETOOTH_OFF)
         }
+    }
+
+    private fun setLink(state: LinkState) {
+        if (state == LinkState.READY) {
+            if (link.value != LinkState.READY) ready.value = System.currentTimeMillis()
+        } else {
+            ready.value = null
+        }
+        link.value = state
     }
 
     /** Back to the quiet notification when paired, otherwise the service is not needed. */
