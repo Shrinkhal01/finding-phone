@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Menu-bar template image: one colour (black), macOS recolours it for light and dark bars. -->
+  <rect x="150" y="62" width="212" height="388" rx="52" fill="none" stroke="#000" stroke-width="36"/>
+  <g stroke="#000" stroke-width="36" stroke-linecap="round"><path d="M206 226V286"/><path d="M256 176V336"/><path d="M306 226V286"/></g>
+</svg>

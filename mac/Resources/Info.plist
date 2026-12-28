@@ -5,6 +5,7 @@
 	<key>CFBundleIdentifier</key><string>app.findingphone.mac</string>
 	<key>CFBundleName</key><string>Finding Phone</string>
 	<key>CFBundleDisplayName</key><string>Finding Phone</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleExecutable</key><string>FindingPhone</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Mac app icon: 824 px orange tile with the usual transparent margin. Logo D, "Pulse". -->
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="#E95420"/>
+  <g transform="translate(512 512) scale(1.28) translate(-256 -256)">
+    <rect x="150" y="62" width="212" height="388" rx="52" fill="none" stroke="#300A24" stroke-width="30"/>
+    <g stroke="#F2F2F2" stroke-width="30" stroke-linecap="round"><path d="M206 226V286"/><path d="M256 176V336"/><path d="M306 226V286"/></g>
+  </g>
+</svg>
