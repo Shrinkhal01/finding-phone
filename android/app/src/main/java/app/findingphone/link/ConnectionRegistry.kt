@@ -13,18 +13,26 @@ class ConnectionRegistry(private var key: ByteArray) {
 
     private val verifiers = HashMap<String, CommandVerifier>()
     private val subscribed = HashSet<String>()
+    private val heard = HashSet<String>()
 
     /** A new connection starts clean: new challenge state, and it must ask for updates again. */
     fun opened(id: String) {
         verifiers[id] = CommandVerifier(key)
         subscribed.remove(id)
+        heard.remove(id)
     }
+
+    /** The Mac sent a request (read, write or subscribe) on this connection. */
+    fun heard(id: String) { heard.add(id) }
+
+    fun hasHeard(id: String) = id in heard
 
     /** True when the state was removed. False when [stillConnected]: a newer connection owns it. */
     fun closed(id: String, stillConnected: Boolean): Boolean {
         if (stillConnected) return false
         verifiers.remove(id)
         subscribed.remove(id)
+        heard.remove(id)
         return true
     }
 
@@ -42,5 +50,6 @@ class ConnectionRegistry(private var key: ByteArray) {
     fun clear() {
         verifiers.clear()
         subscribed.clear()
+        heard.clear()
     }
 }

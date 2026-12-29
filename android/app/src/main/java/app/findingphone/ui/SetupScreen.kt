@@ -206,10 +206,16 @@ fun SetupScreen(refresh: Int) {
             reason = "Without this, the phone may stop the finder after a few days idle.",
             granted = batteryOk,
             action = "Allow",
+            hint = "If Allow does nothing, tap \"Open app settings\", choose Battery, then Unrestricted.",
+            fallback = "Open app settings" to { openAppSettings(context) },
         ) {
-            context.startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+            // The direct request is not shown on every phone; fall back to the list of apps, then to this app's page.
+            val pkg = Uri.parse("package:${context.packageName}")
+            val asks = listOf(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
+            if (asks.none { startOrFalse(context, it) }) openAppSettings(context)
         }
         BrandStepsCard(Build.MANUFACTURER)
 
@@ -336,6 +342,8 @@ private fun PermissionRow(
     reason: String,
     granted: Boolean,
     action: String,
+    hint: String? = null,
+    fallback: Pair<String, () -> Unit>? = null,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -351,9 +359,24 @@ private fun PermissionRow(
             } else {
                 Text("Off", color = Palette.warning)
                 OutlinedButton(onClick = onClick) { Text(action, color = Palette.text) }
+                if (hint != null) Text(hint, color = Palette.textSecondary, fontSize = 13.sp)
+                if (fallback != null) OutlinedButton(onClick = fallback.second) { Text(fallback.first, color = Palette.text) }
             }
         }
     }
+}
+
+/** Starts a settings screen; false when this phone has no such screen or refuses it. */
+private fun startOrFalse(context: android.content.Context, intent: Intent): Boolean = try {
+    context.startActivity(intent)
+    true
+} catch (e: Exception) {
+    false
+}
+
+/** This app's own page in Settings, where Battery → Unrestricted can be chosen. */
+private fun openAppSettings(context: android.content.Context) {
+    startOrFalse(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
 }
 
 

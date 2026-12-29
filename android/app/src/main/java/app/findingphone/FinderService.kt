@@ -18,9 +18,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.findingphone.link.BleLink
 import app.findingphone.link.BleLog
+import app.findingphone.link.HealLimiter
 import app.findingphone.link.LinkRestart
 import app.findingphone.link.Command
 import app.findingphone.link.PairingStore
@@ -202,6 +204,21 @@ class FinderService : Service() {
         }
     }
 
+    private val healer = HealLimiter()
+
+    /** A Mac connected but sent no request: rebuild the Bluetooth service, a limited number of times. */
+    private fun onSilentLink() {
+        if (destroyed) return
+        if (!healer.allow(SystemClock.elapsedRealtime())) {
+            BleLog.add("Mac connected but sent no request; not rebuilding (limit reached)")
+            return
+        }
+        BleLog.add("Mac connected but sent no request in 4 s: rebuilding the Bluetooth service")
+        ble?.stop()
+        ble = null
+        refreshLink()
+    }
+
     private fun linkWanted() = pairing.isPaired && hasBluetoothPermissions(this)
 
     private fun bluetoothOn() = getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true
@@ -214,7 +231,7 @@ class FinderService : Service() {
             ble?.idle()
             setLink(LinkState.NOT_RUNNING)
         } else if (bluetoothOn()) {
-            val l = ble ?: BleLink(this, key, { ringer.isRinging }, ::onCommand, ::onAdvertising).also { ble = it }
+            val l = ble ?: BleLink(this, key, { ringer.isRinging }, ::onCommand, ::onAdvertising, ::onSilentLink).also { ble = it }
             l.rekey(key)
             l.start()
             // Ready only once the broadcast really runs; the link reports that itself.

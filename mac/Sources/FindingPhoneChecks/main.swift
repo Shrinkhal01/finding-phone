@@ -155,8 +155,8 @@ check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex 
         check("test sends PING, not RING", l.sent == [.ping])
         c.commandFinished(.ping, success: true)
         check("test succeeds and drops the link", c.test == .ok && l.disconnects > 0 && c.state == .idle)
-        c.testConnection(); s.advance(25)
-        check("test gives up after 20 s", c.test == .failed)
+        c.testConnection(); s.advance(35)
+        check("test gives up after 30 s", c.test == .failed)
         do { // connected but never answered: dropped and tried again
             let (c, l, s, _) = make()
             c.testConnection(); c.linkConnected()
@@ -164,6 +164,15 @@ check("PING", CommandBuilder.command(.ping, key: key, challenge: challenge).hex 
             check("a silent connection is retried", l.connects.count == 2 && l.disconnects > 0)
             c.linkConnected(); c.linkReady(); s.advance(30)
             check("an answer stops the retries", l.connects.count == 2 && l.sent == [.ping])
+        }
+        do { // the phone drops a silent link to rebuild: wait, then connect again instead of failing
+            let (c, l, s, _) = make()
+            c.testConnection(); c.linkConnected(); c.linkLost()
+            check("a dropped silent link does not fail the test at once", c.test == .running)
+            s.advance(RingController.afterDropDelay + 0.5)
+            check("it connects again after a pause", l.connects.count == 2)
+            c.linkConnected(); c.linkReady(); c.commandFinished(.ping, success: true)
+            check("and then the test can pass", c.test == .ok)
         }
     }
     do { // last reached

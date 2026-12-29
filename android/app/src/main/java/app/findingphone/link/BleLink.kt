@@ -16,6 +16,7 @@ import android.bluetooth.le.AdvertiseSettings
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.ParcelUuid
 import java.util.UUID
 
@@ -34,6 +35,7 @@ class BleLink(
     private val isRinging: () -> Boolean,
     private val onCommand: (Command) -> Unit,
     private val onAdvertising: (Boolean) -> Unit,
+    private val onSilentLink: () -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(BluetoothManager::class.java)
@@ -52,6 +54,9 @@ class BleLink(
     private var advertiseFailures = 0
     private val retryAdvertise = Runnable { if (started) advertise() }
 
+    private val silenceTimers = HashMap<String, Runnable>()
+    private var pendingStart: Runnable? = null
+
     /** True once the broadcast has really started. */
     var advertising = false
         private set
@@ -66,8 +71,21 @@ class BleLink(
         if (!adapter.isEnabled) return
         started = true
         BleLog.add("starting")
-        if (server == null) openServer()
-        advertise()
+        // A server closed a moment ago may not be gone from the Bluetooth stack yet; its entries would collide.
+        val wait = CLOSE_SETTLE_MS - (SystemClock.elapsedRealtime() - lastClosedAt)
+        val go = Runnable {
+            pendingStart = null
+            if (!started) return@Runnable
+            if (server == null) openServer()
+            advertise()
+        }
+        if (server == null && wait > 0) {
+            BleLog.add("waiting ${wait} ms for the old Bluetooth server to close")
+            pendingStart = go
+            handler.postDelayed(go, wait)
+        } else {
+            go.run()
+        }
     }
 
     /**
@@ -102,6 +120,8 @@ class BleLink(
     private fun dropAll() {
         dropTimers.values.forEach(handler::removeCallbacks)
         dropTimers.clear()
+        silenceTimers.values.forEach(handler::removeCallbacks)
+        silenceTimers.clear()
         connections.clear()
         manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).forEach { server?.cancelConnection(it) }
     }
@@ -110,11 +130,21 @@ class BleLink(
         if (!started && server == null) return
         started = false
         BleLog.add("stopping")
+        pendingStart?.let(handler::removeCallbacks)
+        pendingStart = null
         stopBroadcast()
         dropTimers.values.forEach(handler::removeCallbacks)
         dropTimers.clear()
+        silenceTimers.values.forEach(handler::removeCallbacks)
+        silenceTimers.clear()
         connections.clear()
-        server?.close()
+        server?.let { gattServer ->
+            runGuarded("closing the server", BleLog::add) {
+                gattServer.clearServices()
+                gattServer.close()
+            }
+            lastClosedAt = SystemClock.elapsedRealtime()
+        }
         server = null
     }
 
@@ -174,7 +204,8 @@ class BleLink(
             )
         }
         service.addCharacteristic(statusChar)
-        gattServer.addService(service)
+        val accepted = gattServer.addService(service)
+        BleLog.add("service requested, accepted=$accepted")
     }
 
     /** Each start gets its own callback, so a late result from an old start is ignored. */
@@ -230,6 +261,20 @@ class BleLink(
         advertiser.startAdvertising(settings, data, scanResponse, callback)
     }
 
+    /**
+     * A Mac that connects always sends a request within a second or two (it reads or subscribes). If none
+     * arrives, requests are probably not reaching this app, and the service is rebuilt by the caller.
+     */
+    private fun armSilenceTimer(id: String) {
+        silenceTimers.remove(id)?.let(handler::removeCallbacks)
+        val task = Runnable {
+            silenceTimers.remove(id)
+            if (started && !connections.hasHeard(id)) onSilentLink()
+        }
+        silenceTimers[id] = task
+        handler.postDelayed(task, SILENCE_MS)
+    }
+
     /** Drops the connection if no valid command arrives in time. */
     private fun armDropTimer(device: BluetoothDevice, ms: Long) {
         dropTimers.remove(device.address)?.let(handler::removeCallbacks)
@@ -249,6 +294,7 @@ class BleLink(
                     BleLog.add("Mac connected")
                     connections.opened(device.address)
                     armDropTimer(device, Wire.FIRST_COMMAND_TIMEOUT_MS)
+                    armSilenceTimer(device.address)
                 } else {
                     // A late "disconnected" for an old link must not wipe a newer link from the same Mac.
                     val stillConnected = manager.getConnectionState(device, BluetoothProfile.GATT_SERVER) ==
@@ -256,6 +302,7 @@ class BleLink(
                     BleLog.add("Mac disconnected (status $status)${if (stillConnected) ", newer link kept" else ""}")
                     if (connections.closed(device.address, stillConnected)) {
                         dropTimers.remove(device.address)?.let(handler::removeCallbacks)
+                        silenceTimers.remove(device.address)?.let(handler::removeCallbacks)
                     }
                     // Some phones stop broadcasting while connected: always resume.
                     if (started) advertise()
@@ -267,6 +314,7 @@ class BleLink(
             device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic,
         ) {
             onMain("read request") {
+                connections.heard(device.address)
                 val value = when (characteristic.uuid) {
                     UUID.fromString(Wire.CHALLENGE) -> connections.verifier(device.address)?.issueChallenge()
                     UUID.fromString(Wire.STATUS) -> statusValue()
@@ -287,6 +335,7 @@ class BleLink(
         ) {
             val data = value.copyOf()
             onMain("write request") {
+                connections.heard(device.address)
                 val accepted = if (characteristic.uuid == UUID.fromString(Wire.COMMAND) && !preparedWrite && offset == 0) {
                     connections.verifier(device.address)?.verify(data)
                 } else {
@@ -314,6 +363,7 @@ class BleLink(
             device: BluetoothDevice, requestId: Int, offset: Int, descriptor: BluetoothGattDescriptor,
         ) {
             onMain("descriptor read") {
+                connections.heard(device.address)
                 val on = connections.isSubscribed(device.address)
                 val value = if (on) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
                 respond("descriptor read", device, requestId, BluetoothGatt.GATT_SUCCESS, 0, value)
@@ -326,11 +376,22 @@ class BleLink(
         ) {
             val data = value.copyOf()
             onMain("descriptor write") {
+                connections.heard(device.address)
                 val on = data.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
                 connections.subscribe(device.address, on)
                 BleLog.add(if (on) "Mac asked for status updates" else "Mac stopped status updates")
                 if (responseNeeded) respond("status subscription", device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
             }
         }
+    }
+
+    private companion object {
+        /** After closing a server, wait this long before opening the next one. */
+        const val CLOSE_SETTLE_MS = 1_500L
+
+        /** A connected Mac that sends no request for this long is treated as not reaching the app. */
+        const val SILENCE_MS = 4_000L
+
+        @Volatile var lastClosedAt = -CLOSE_SETTLE_MS * 10
     }
 }

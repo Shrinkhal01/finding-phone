@@ -17,10 +17,12 @@ public enum TestState: Equatable { case none, running, ok, failed }
 @MainActor public final class RingController: ObservableObject, PhoneLinkDelegate {
     public static let slowAfter = 15.0
     public static let giveUpAfter = 120.0
-    public static let testGiveUpAfter = 20.0
+    public static let testGiveUpAfter = 30.0
     /// Connected but no answer after this long: drop the link and connect again, up to `stallRetries` times.
     public static let stallRetryAfter = 6.0
-    public static let stallRetries = 2
+    public static let stallRetries = 3
+    /// After the phone drops a silent link (it rebuilds its service), wait this long before connecting again.
+    public static let afterDropDelay = 3.0
 
     @Published public private(set) var state: RingState = .idle
     @Published public private(set) var test: TestState = .none
@@ -175,7 +177,15 @@ public enum TestState: Equatable { case none, running, ok, failed }
     }
 
     public func linkLost() {
-        if testing { finishTest(ok: false) }
+        if testing, connectedNoAnswer, stallRetriesLeft > 0, let key = pairingKey {
+            // The phone dropped a link its app never answered: give it a moment to rebuild, then try again.
+            stallRetriesLeft -= 1
+            stallCancel?(); stallCancel = nil
+            cancels.append(scheduler.after(Self.afterDropDelay) { [weak self] in
+                guard let self, self.testing else { return }
+                self.link.connect(key: key)
+            })
+        } else if testing { finishTest(ok: false) }
         else if case .searching = state, let key = pairingKey { link.connect(key: key) } // keep looking
         else if state == .ringing { quiet(); state = .lostContact }
     }

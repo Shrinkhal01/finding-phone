@@ -8,6 +8,12 @@
 - Android: Gradle reads it for `versionName`, and sets `versionCode = x*10000 + y*100 + z` (0.4.0 → 400, 1.0.0 → 10000), so it always rises.
 - To release: edit `VERSION`, commit, tag `vX.Y.Z`.
 
+## 0.5.3 (self-healing service, battery row)
+- Evidence: service entries starting at 0xAC and 0xCA worked; at 0xBB the Mac connected, found the service, subscribed, and the phone app never saw the request (four Mac identities, 35 minutes). A fresh registration cleared it once.
+- Suspected, not confirmed: closing the old Bluetooth server and opening a new one in the same moment (the close is asynchronous). The phone now clears the old service, waits 1.5 s after any close before opening the next, and logs the result of adding the service.
+- Self-heal: if a Mac connects and sends no request within 4 s, the phone rebuilds its service (logged with the reason). Limited to one per 5 s and four per 10 minutes. The Mac waits 3 s after such a drop and connects again; Test now allows 30 s and three retries.
+- Battery row: Allow tries the direct request, then the battery list, then the app's Settings page; a second button and a hint say to choose Battery, then Unrestricted.
+
 ## 0.5.2 (service kept, Mac retries)
 - The phone keeps its Bluetooth service registered across app opens, unpair and re-pairing (it only stops broadcasting, or changes key and tag). It is rebuilt only if the broadcast dies or Bluetooth is turned off.
 - The Mac drops and retries a connection the phone's app has not answered within 6 s (twice).

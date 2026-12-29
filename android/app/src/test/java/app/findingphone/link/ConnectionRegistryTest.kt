@@ -46,4 +46,14 @@ class ConnectionRegistryTest {
         for (id in r.subscribers()) r.subscribe(id, false) // must not throw while changing
         assertEquals(emptyList<String>(), r.subscribers())
     }
+
+    @Test fun aSilentConnectionIsNotHeardUntilItSendsARequest() {
+        val r = ConnectionRegistry(key)
+        r.opened("a")
+        assertFalse(r.hasHeard("a"))
+        r.heard("a")
+        assertTrue(r.hasHeard("a"))
+        r.opened("a") // a new connection starts silent again
+        assertFalse(r.hasHeard("a"))
+    }
 }

@@ -39,7 +39,7 @@ RING while ringing restarts the auto-stop timer. STOP while idle succeeds. PING 
 
 The phone drops a connection that has sent no valid command for 10 seconds. Once one is accepted, the limit is 5 minutes after the last. It must keep or resume broadcasting after every disconnect.
 
-Service entries: the phone registers the service once and keeps it registered while the app runs, including across unpair and re-pairing (a new key changes only the tag and the secret). The Mac must not rely on remembered entry numbers; it discovers them on every connection. If the phone's app does not answer within 6 s of connecting, the Mac drops the link and connects again, up to twice.
+Service entries: the phone registers the service once and keeps it registered while the app runs, including across unpair and re-pairing (a new key changes only the tag and the secret). The Mac must not rely on remembered entry numbers; it discovers them on every connection. If the phone's app does not answer within 6 s of connecting, the Mac drops the link and connects again, up to three times. If a Mac connects and sends no request for 4 s, the phone rebuilds its service (rate-limited) and the Mac connects again about 3 s after the drop.
 
 ## Status (1 byte)
 
