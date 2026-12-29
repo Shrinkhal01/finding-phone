@@ -1,10 +1,18 @@
-# Finding Phone
+<p align="center"><img src="docs/images/logo.png" alt="Finding Phone logo: a phone with sound pulses" width="128"></p>
+
+<h1 align="center">Finding Phone</h1>
 
 Rings a lost Android phone from a Mac menu-bar app. Fully offline: Bluetooth only, no internet, no account, no server.
 
-> **Status:** beta (0.5.0). Tested only on one Samsung Galaxy A26 5G.
+> **Status:** beta (0.5.3). Tested only on one Samsung Galaxy A26 5G.
 
 **Result:** click **Ring my phone** (or press **⌃⌥⌘P**) on the Mac, and within about 10 seconds the phone rings at full alarm volume, even on silent.
+
+<p align="center">
+  <img src="docs/images/mac-menu.png" alt="The Finding Phone menu on the Mac, with a Ring my phone button" height="300">
+  &nbsp;&nbsp;
+  <img src="docs/images/phone-main.png" alt="The Finding Phone app on Android, showing it is paired and ready" height="300">
+</p>
 
 ## How it works
 
@@ -20,7 +28,7 @@ Rings a lost Android phone from a Mac menu-bar app. Fully offline: Bluetooth onl
    - Try to open it once, then go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** (shown for about an hour after the attempt). Enter your login password and confirm. See [Apple's steps](https://support.apple.com/guide/mac-help/mh40617).
    - Only do this because you trust this repository. Checksums are in `SHA256SUMS.txt`: `shasum -a 256 <file>`.
 3. **Pair:** on the Mac choose **Pair a phone**, then on the phone tap **Scan the code**. Run **Test connection** to check without ringing.
-4. **Keep it working** (listed on the phone app's main screen): allow notifications, Do Not Disturb access, full-screen notifications, and **Battery: don't put this app to sleep**. On Samsung also check Settings → Battery → Background usage limits: Finding Phone must not be in Sleeping or Deep sleeping apps.
+4. **Keep it working** (listed on the phone app's main screen): allow notifications, Do Not Disturb access (if Finding Phone is not in that list, open Settings → Notifications → Do not disturb and turn **Alarms** on instead; the ring plays as an alarm, and this was tested to ring with Do Not Disturb on), full-screen notifications, and **Battery: don't put this app to sleep**. On Samsung also check Settings → Battery → Background usage limits: Finding Phone must not be in Sleeping or Deep sleeping apps.
 5. **Mac extras:** turn on **Open at login** in the menu; pick another shortcut there if ⌃⌥⌘P clashes.
 
 ## What has been tested
